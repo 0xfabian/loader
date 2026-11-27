@@ -813,6 +813,8 @@ int iat_print_stats(const struct iat *iat, bool color, bool verbose, struct tiny
         return -1;
     }
 
+    puts("Functions called:");
+
     size_t import_name_width = max_import_name_width(iat, true);
     size_t global_call_width = max_call_count_width(iat, NULL, true);
 
@@ -883,16 +885,17 @@ int iat_print_stats(const struct iat *iat, bool color, bool verbose, struct tiny
                 continue;
 
             if (verbose) {
-                printf("  ");
+                putchar(' ');
                 print_api_column(slot_api_name(slot), api_name_width, color);
                 printf("%s%s%s", slot_status_color(color, slot), slot_status_name(slot), terminal_color_reset(color));
                 print_padding(status_name_width - strlen(slot_status_name(slot)) + 2);
                 print_padding(call_width - decimal_width_u64(calls));
-                printf("%" PRIu64 " calls\n", calls);
+                printf("%" PRIu64 " call%s\n", calls, calls == 1 ? "" : "s");
             } else {
+                putchar(' ');
                 print_import_column(slot, import_name_width, color);
                 print_padding(global_call_width - decimal_width_u64(calls));
-                printf("%" PRIu64 " calls\n", calls);
+                printf("%" PRIu64 " call%s\n", calls, calls == 1 ? "" : "s");
             }
         }
     }
