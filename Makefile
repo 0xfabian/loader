@@ -5,9 +5,9 @@ CFLAGS += -std=c11 -Wall -Wextra -Wpedantic -Wformat=2 -Wshadow -Wstrict-prototy
 LDFLAGS ?=
 
 TARGET := loader
-SOURCES := src/main.c src/cli.c src/cli_options.c src/report.c src/image.c src/pe.c src/tiny_error.c src/misc.c src/log.c
+SOURCES := src/main.c src/cli_options.c src/run.c src/iat.c src/iat_patch_registry.c src/image.c src/pe.c src/tiny_err.c src/misc.c src/log.c src/channel.c src/event.c
 BUILD_DIR := build
-OBJECTS := $(patsubst src/%.c,$(BUILD_DIR)/%.o,$(SOURCES))
+OBJECTS := $(patsubst %.c,$(BUILD_DIR)/%.o,$(SOURCES))
 PROGRAM := $(TARGET)
 
 .PHONY: all clean debug format format-check
@@ -15,9 +15,9 @@ PROGRAM := $(TARGET)
 all: $(PROGRAM)
 
 $(PROGRAM): $(OBJECTS)
-	$(CC) $(LDFLAGS) -o $@ $(OBJECTS)
+	$(CC) $(LDFLAGS) -o $@ $(OBJECTS) -ldl
 
-$(BUILD_DIR)/%.o: src/%.c include/*.h include/internal/*.h
+$(BUILD_DIR)/%.o: %.c include/*.h
 	@mkdir -p $(dir $@)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -c -o $@ $<
 
@@ -26,10 +26,10 @@ debug:
 	$(MAKE) CFLAGS='$(CFLAGS) -O0 -g3' all
 
 format:
-	clang-format -i include/*.h include/internal/*.h src/*.c
+	clang-format -i include/*.h src/*.c
 
 format-check:
-	clang-format --dry-run --Werror include/*.h include/internal/*.h src/*.c
+	clang-format --dry-run --Werror include/*.h src/*.c
 
 clean:
 	rm -rf $(BUILD_DIR)

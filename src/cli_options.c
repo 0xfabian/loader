@@ -1,74 +1,21 @@
-#include <unistd.h>
-#include <stdint.h>
 #include <string.h>
-#include <stdlib.h>
-#include <errno.h>
+#include <unistd.h>
 
 #include "cli_options.h"
 
-static int parse_import_limit(const char *text, size_t *limit, struct tiny_error *error)
-{
-    if (text == NULL || *text < '0' || *text > '9') {
-        tiny_error_set(error, "--limit requires a non-negative decimal number");
-        return -1;
-    }
-
-    char *end = NULL;
-    unsigned long long parsed;
-
-    errno = 0;
-    parsed = strtoull(text, &end, 10);
-
-    if (errno == ERANGE || end == NULL || *end != '\0' || parsed > SIZE_MAX) {
-        tiny_error_set(error, "invalid import limit '%s'", text);
-        return -1;
-    }
-
-    *limit = (size_t)parsed;
-
-    return 0;
-}
-
-int cli_options_parse(int argc, char **argv, struct cli_options *options, struct tiny_error *error)
+int cli_options_parse(int argc, char **argv, struct cli_options *options, struct tiny_err *err)
 {
     if (options == NULL || argv == NULL || argc < 1) {
-        tiny_error_set(error, "argument vector and options output are required");
+        tiny_err_set(err, "argument vector and options output are required");
         return -1;
     }
 
     *options = (struct cli_options){
-        .command = CLI_COMMAND_INSPECT,
         .color_mode = CLI_COLOR_AUTO,
-        .import_limit = 200,
+        .patch_directory = "../patches",
     };
 
-    int index = 1;
-
-    if (index < argc && strcmp(argv[index], "--help") == 0) {
-        options->show_help = true;
-        return 0;
-    }
-
-    if (index < argc && strcmp(argv[index], "inspect") == 0) {
-        options->command = CLI_COMMAND_INSPECT;
-        ++index;
-    } else if (index < argc && strcmp(argv[index], "imports") == 0) {
-        options->command = CLI_COMMAND_IMPORTS;
-        options->include_imports = true;
-        ++index;
-    } else if (index < argc && strcmp(argv[index], "map") == 0) {
-        options->command = CLI_COMMAND_MAP;
-        ++index;
-    }
-
-    if (index >= argc) {
-        tiny_error_set(error, "missing PE input path");
-        return -1;
-    }
-
-    options->input_path = argv[index++];
-
-    for (; index < argc; ++index) {
+    for (int index = 1; index < argc; ++index) {
         const char *argument = argv[index];
 
         if (strcmp(argument, "--help") == 0) {
@@ -76,8 +23,18 @@ int cli_options_parse(int argc, char **argv, struct cli_options *options, struct
             return 0;
         }
 
-        if (strcmp(argument, "--imports") == 0) {
-            options->include_imports = true;
+        if (strcmp(argument, "--coverage") == 0) {
+            options->show_coverage = true;
+            continue;
+        }
+
+        if (strcmp(argument, "--stats") == 0) {
+            options->show_stats = true;
+            continue;
+        }
+
+        if (strcmp(argument, "--verbose") == 0) {
+            options->verbose = true;
             continue;
         }
 
@@ -91,33 +48,57 @@ int cli_options_parse(int argc, char **argv, struct cli_options *options, struct
             else if (strcmp(value, "never") == 0)
                 options->color_mode = CLI_COLOR_NEVER;
             else {
-                tiny_error_set(error, "invalid color mode '%s'", value);
+                tiny_err_set(err, "invalid color mode '%s'", value);
                 return -1;
             }
 
             continue;
         }
 
-        if (strncmp(argument, "--limit=", 8) == 0) {
-            if (parse_import_limit(argument + 8, &options->import_limit, error) != 0)
+        if (strncmp(argument, "--patch-dir=", 12) == 0) {
+            if (argument[12] == '\0') {
+                tiny_err_set(err, "--patch-dir requires a nonempty directory path");
                 return -1;
+            }
 
+            options->patch_directory = argument + 12;
             continue;
         }
 
-        tiny_error_set(error, "unknown option '%s'", argument);
+        if (argument[0] == '-') {
+            tiny_err_set(err, "unknown option '%s'", argument);
+            return -1;
+        }
+
+        if (options->input_path != NULL) {
+            tiny_err_set(err, "only one PE input path is allowed");
+            return -1;
+        }
+
+        options->input_path = argument;
+    }
+
+    if (options->show_help)
+        return 0;
+
+    if (options->input_path == NULL) {
+        tiny_err_set(err, "missing PE input path");
         return -1;
     }
 
+    if (options->verbose && !options->show_coverage && !options->show_stats) {
+        tiny_err_set(err, "--verbose requires --coverage or --stats");
+        return -1;
+    }
+
+    if (options->show_coverage && options->show_stats) {
+        tiny_err_set(err, "--stats applies to execution; use it without --coverage");
+        return -1;
+    }
+
+    options->use_color = options->color_mode == CLI_COLOR_ALWAYS || (options->color_mode == CLI_COLOR_AUTO && isatty(STDOUT_FILENO) != 0);
+
     return 0;
-}
-
-bool cli_options_color_enabled(const struct cli_options *options)
-{
-    if (options == NULL || options->color_mode == CLI_COLOR_AUTO)
-        return isatty(STDOUT_FILENO) != 0;
-
-    return options->color_mode == CLI_COLOR_ALWAYS;
 }
 
 void cli_options_print_usage(FILE *stream)
@@ -125,22 +106,16 @@ void cli_options_print_usage(FILE *stream)
     if (stream == NULL)
         return;
 
-    fputs("Usage:\n"
-          "  loader [inspect] <pe-file> [options]\n"
-          "  loader imports <pe-file> [options]\n"
-          "  loader map <pe-file> [options]\n"
+    fputs("Usage: loader <pe-file> [options]\n"
           "\n"
-          "Commands:\n"
-          "  inspect   Show validated PE headers, sections, and directories.\n"
-          "  imports   List normal and delay-loaded DLL/API imports.\n"
-          "  map       Map at the preferred base, then release without execution.\n"
+          "Parse the PE, load matching patch modules, and run its entry point.\n"
           "\n"
           "Options:\n"
-          "  --imports       Include imports in an inspect report.\n"
-          "  --limit=N       Maximum import rows to print (default 200).\n"
-          "  --color=MODE    MODE is auto, always, or never.\n"
-          "  --help          Show this message.\n"
-          "\n"
-          "The map command releases the image before executing any PE code.\n",
+          "  --coverage        Show patch counts and percentages instead of running.\n"
+          "  --verbose         With --coverage, list imports, levels, sources, and IAT VAs.\n"
+          "  --stats           Show elapsed time and per-import call counts after a run.\n"
+          "  --patch-dir=DIR   Search DIR recursively for patch modules (default ../patches).\n"
+          "  --color=MODE      MODE is auto, always, or never.\n"
+          "  --help            Show this message.\n",
           stream);
 }

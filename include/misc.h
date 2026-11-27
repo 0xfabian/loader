@@ -3,8 +3,6 @@
 
 #include <stdint.h>
 
-#include "tiny_error.h"
-
 /**
  * @brief Round an unsigned value upward to a nonzero alignment boundary.
  *
@@ -13,12 +11,12 @@
  *
  * @param value Value to round upward.
  * @param alignment Nonzero alignment interval; it need not be a power of two.
- * @param result Receives the rounded value. Must not be NULL.
- * @param error Optional diagnostic, populated on failure and untouched on
- *              success; NULL disables diagnostic text.
  *
- * @return 0 on success; nonzero for invalid arguments or uint64_t overflow.
+ * @return The smallest aligned value greater than or equal to value.
+ *
+ * @pre alignment is nonzero and the rounded result fits in uint64_t. These
+ *      are internal caller invariants and are asserted in debug builds.
  */
-int align_up_u64(uint64_t value, uint64_t alignment, uint64_t *result, struct tiny_error *error);
+uint64_t align_up_u64(uint64_t value, uint64_t alignment);
 
 #endif /* __LOADER_MISC_H__ */

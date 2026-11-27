@@ -5,7 +5,9 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "tiny_error.h"
+#include "tiny_err.h"
+
+#define PE_DIRECTORY_IAT 12u
 
 struct pe_file;
 
@@ -98,7 +100,7 @@ struct pe_rva_view {
  * @param out Receives the new object on success; set to NULL on failure. Must
  *            not be NULL.
  * @param path Input file path. It is opened read-only; the path is copied.
- * @param error Optional diagnostic, populated on failure and untouched on
+ * @param err Optional diagnostic, populated on failure and untouched on
  *              success; NULL disables diagnostic text.
  *
  * @return 0 on success; nonzero if the file cannot be opened, mapped, or parsed.
@@ -106,7 +108,7 @@ struct pe_rva_view {
  * @note This parser currently accepts PE32+ optional headers; PE32 input is
  *       rejected even though some metadata types use 32-bit fields.
  */
-int pe_file_open(struct pe_file **out, const char *path, struct tiny_error *error);
+int pe_file_open(struct pe_file **out, const char *path, struct tiny_err *err);
 
 /**
  * @brief Release parser state and its read-only input mapping.
@@ -200,7 +202,7 @@ int pe_file_import(const struct pe_file *pe, size_t index, struct pe_import *out
  * @param requested Minimum contiguous byte count required by the caller.
  * @param view Receives a borrowed view and must not be NULL. Any returned
  *             pointer expires when pe_file_close is called.
- * @param error Optional diagnostic, populated on failure and untouched on
+ * @param err Optional diagnostic, populated on failure and untouched on
  *              success; NULL disables diagnostic text.
  *
  * @return 0 on success; nonzero if the RVA is unmapped, truncated, or invalid.
@@ -209,7 +211,7 @@ int pe_file_rva_view(const struct pe_file *pe,
                      uint32_t rva,
                      size_t requested,
                      struct pe_rva_view *view,
-                     struct tiny_error *error);
+                     struct tiny_err *err);
 
 /**
  * @brief Translate an RVA backed by an on-disk byte to a file offset.
@@ -220,12 +222,12 @@ int pe_file_rva_view(const struct pe_file *pe,
  * @param pe Parsed object.
  * @param rva 32-bit image-relative virtual address.
  * @param offset Receives the zero-based 64-bit file offset; must not be NULL.
- * @param error Optional diagnostic, populated on failure and untouched on
+ * @param err Optional diagnostic, populated on failure and untouched on
  *              success; NULL disables diagnostic text.
  *
  * @return 0 on success; nonzero if the RVA has no file-backed byte.
  */
-int pe_file_rva_to_file_offset(const struct pe_file *pe, uint32_t rva, uint64_t *offset, struct tiny_error *error);
+int pe_file_rva_to_file_offset(const struct pe_file *pe, uint32_t rva, uint64_t *offset, struct tiny_err *err);
 
 /**
  * @brief Copy the original header bytes for image mapping.
@@ -236,12 +238,12 @@ int pe_file_rva_to_file_offset(const struct pe_file *pe, uint32_t rva, uint64_t 
  * @param pe Parsed object.
  * @param dst Destination buffer; must not be NULL.
  * @param dst_size Destination capacity, at least SizeOfHeaders.
- * @param error Optional diagnostic, populated on failure and untouched on
+ * @param err Optional diagnostic, populated on failure and untouched on
  *              success; NULL disables diagnostic text.
  *
  * @return 0 on success; nonzero for invalid arguments or insufficient capacity.
  */
-int pe_file_copy_headers(const struct pe_file *pe, void *dst, size_t dst_size, struct tiny_error *error);
+int pe_file_copy_headers(const struct pe_file *pe, void *dst, size_t dst_size, struct tiny_err *err);
 
 /**
  * @brief Copy one section's raw file bytes to a caller-selected destination.
@@ -253,7 +255,7 @@ int pe_file_copy_headers(const struct pe_file *pe, void *dst, size_t dst_size, s
  * @param section_index Zero-based section-table index.
  * @param dst Destination buffer for RawSize bytes; must not be NULL.
  * @param dst_size Destination capacity, at least the section RawSize.
- * @param error Optional diagnostic, populated on failure and untouched on
+ * @param err Optional diagnostic, populated on failure and untouched on
  *              success; NULL disables diagnostic text.
  *
  * @return 0 on success; nonzero for invalid arguments or insufficient capacity.
@@ -262,7 +264,7 @@ int pe_file_copy_section_raw(const struct pe_file *pe,
                              size_t section_index,
                              void *dst,
                              size_t dst_size,
-                             struct tiny_error *error);
+                             struct tiny_err *err);
 
 /**
  * @brief Look up a COFF machine identifier.

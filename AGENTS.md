@@ -1,67 +1,134 @@
 # Loader
 
-## C conventions
+**All new and modified C code under `loader/` must follow these conventions.**
+Use `.clang-format` for mechanical formatting. Review spacing, ownership,
+error paths, and header contracts by hand before finishing a change.
 
-- **Braces and indentation.** Use four spaces. Put function braces on their own
-  lines and control braces on the condition line. Start each body immediately
-  after the opening brace.
-- **Blank lines.** Separate declarations from statements, sibling guards from
-  each other, and a completed conditional from the next operation or return.
-  Keep each guard together with its body.
-- **Line breaks.** Keep statements on one line regardless of width. If a
-  function signature needs wrapping, put one complete parameter per line.
-- **Names and pointers.** Use snake_case for variables, functions, and type
-  tags. Write `struct pe_file` explicitly. Follow clang-format for pointers,
-  including `int *value`, `char *find_name(void)`, and `(int *)address`.
-- **Conditions.** Use booleans directly and compare numbers explicitly with
-  zero. Prefer explicit NULL comparisons in compound or negated checks. A simple
-  `if (ptr)` is fine.
-- **Headers.** Use matching guards such as `__LOADER_PE_H__` and
-  `#endif /* __LOADER_PE_H__ */`. Leave a blank line after the guard definition.
-  Group system includes first, then project includes, with a blank line between
-  groups. Sort each group by path length, longest first.
+## Writing C
 
-## API contracts and documentation
+- **Layout.** Indent with four spaces. Put function braces on their own lines.
+  Open control blocks on the condition line and write `} else {` on one line.
+  Start the body immediately after the opening brace. A single-statement guard
+  may omit braces. Its body goes on the next line.
+- **Spacing.** Declare locals near first use. Group related declarations, then
+  leave one blank line before executable statements. Leave a blank line between
+  sibling guards and after a completed branch before the next operation or
+  return. Keep a diagnostic and its immediate failure return together.
+- **Wrapping.** Keep calls, conditions, and signatures on one line by default.
+  For a genuinely long signature, keep the first parameter after `(` and align
+  each remaining parameter beneath it, one whole parameter per line.
+- **Names and types.** Use snake_case for functions, variables, and type tags.
+  Spell out `struct pe_file` and `enum event_kind`. Use uppercase enum
+  constants and macros such as `EVENT_RUNTIME_EXCEPTION` and `PE_DIRECTORY_COUNT`.
+  Use pointer-right spacing for variables, returns, and casts: `int *value`,
+  `char *find_name(void)`, `(int *)address`.
+- **PE ABI.** PE entry points and every function installed into an IAT must use
+  the Microsoft x64 calling convention via `PE_MS_ABI`; the Linux host ABI is
+  different.
+- **Conditions.** Test booleans directly, compare numbers with zero, and use
+  explicit NULL checks in compound or negated pointer conditions. A simple
+  positive `if (ptr)` is fine when clearer. Check system calls against their
+  actual failure value, such as `MAP_FAILED` for `mmap`.
 
-- Fallible public operations return `0` on success and nonzero on failure. A
-  supplied `struct tiny_error *` receives the diagnostic on failure and stays
-  untouched on success. Use direct returns for simple getters and assertions for
-  private invariants.
-- Parser and mapper functions pass diagnostics to callers. The CLI logs through
-  `log_err`, `log_warn`, `log_info`, and `log_dbg`. All four write to stderr.
-  Color only the `[LABEL]` when stderr is a terminal.
-- Document public functions in their headers. Order Doxygen blocks as `@brief`,
-  optional rationale, grouped `@param` entries, `@return` for non-void
-  functions, then optional `@note` or `@todo`. Separate blocks with blank lines.
-  Specify ownership, lifetime, units, and failure behavior where relevant.
-- Explain non-obvious decisions with multiline `/* ... */` comments, with the
-  delimiters on their own lines and each text line starting with ` *`. Reserve
-  single-line comments for short field or statement notes.
+## Headers and module boundaries
+
+- Use matching guards, e.g. `#ifndef __LOADER_RUN_H__` through
+  `#endif /* __LOADER_RUN_H__ */`. Leave one blank line after the guard
+  definition. Put system includes first, a blank line, then project includes.
+  Sort each group by path length, longest first.
+- Give public functions module names such as `pe_file_open` and `comm_channel_wait`.
+  Mark file-local helpers `static`. For opaque handles, forward-declare the
+  struct in the public header and keep its fields private. See `include/pe.h`
+  and `include/pe_internal.h`.
+- Name address fields by what they hold. Follow `entry_rva`, `iat_rva`, and
+  `raw_offset`. Use fixed-width integers for PE fields, `size_t` for host
+  buffer sizes, and `uintptr_t` for integer representations of host pointers.
+
+## Results, ownership, and diagnostics
+
+- Public fallible operations return `int`: zero on success, nonzero on failure.
+  Use direct values for getters and `bool` for predicates. Document caller
+  preconditions and reserve assertions for internal invariants.
+- When an API accepts `struct tiny_err *err`, put it last. On failure set
+  the diagnostic or propagate one already set by a callee. Success leaves it
+  untouched. Passing NULL suppresses the message and preserves the status.
+- For owned outputs, follow `pe_image_map_readonly`: initialize a supplied output slot
+  to NULL, release partial state on failure, and publish the handle on success.
+  Use a shared `fail:` path when several branches need the same cleanup.
+  Document the release function. For borrowed data, document its lifetime.
+- Keep observations in result structs. For example, `comm_channel_wait` returns
+  success when it captures a fault and records `EVENT_RUNTIME_EXCEPTION` in the result.
+  The CLI and report functions present results. Application messages use
+  `log_err`, `log_warn`, `log_info`, or `log_dbg` on stderr. Color only the
+  label when stderr is a terminal.
+
+## Comments
+
+- Document each public function at its declaration with `/** ... */`. Order
+  the blocks as `@brief`, optional context, all `@param` entries together,
+  `@return` for non-void functions, then any useful `@note` or `@todo`.
+  Separate blocks with blank lines. Specify units, NULL handling, ownership,
+  and failure behavior where they affect the caller.
+- Use multiline block comments above structs and for implementation rationale.
+  Put the delimiters on their own lines and prefix each text line with ` *`.
+  A short `/* ... */` beside a field or statement is fine.
+- Add `TODO:` comments in implementation files for concrete work that is
+  intentionally deferred or not needed yet. State what remains or why it is
+  deferred; keep the note near the relevant code and remove it when resolved.
+- Avoid vague TODOs that only say to improve or finish something without
+  describing the missing behavior.
 
 ## Files and build
 
-- Keep C implementations in `src/`, public headers in `include/`, and private
-  headers in `include/internal/`. Put reusable checked helpers in `misc.c` and
+- Keep C implementations in `src/` and headers in `include/`. Put reusable checked helpers in `misc.c` and
   `misc.h`.
-- Run `make format` and `make format-check` after editing C code. `make`
-  produces `./loader` and puts objects in `build/`. `make clean` removes only
-  those two outputs. Run artifacts belong in `runs/`.
+- Run `make format` and `make format-check` after editing loader C code. In
+  `loader/`, `make` builds `./loader` and places objects in `build/`.
+- Patch implementations are separate modules in the sibling `../patches/`
+  directory. That directory has its own Makefile: running `make` there builds
+  one `.so` beside each patch source. Patch sources include the public API
+  from `loader/include/iat_patch.h`; keep their implementation code outside
+  this loader project.
+- `make clean` in `loader/` removes the loader and its `build/` directory.
+  `make clean` in `../patches/` removes the generated patch libraries.
 
-## CLI and implementation order
+## CLI and IAT architecture
 
-**Current CLI.** A bare input path defaults to inspection. The temporary
-`inspect`, `imports`, and `map` commands check the parser and mapper. The map
-check releases the image without executing it.
+**Current CLI.** `./loader <exe>` opens the PE, builds an IAT inventory, loads
+patch exports independently, and matches them to IAT slots. `--coverage` prints
+patch coverage and exits before allocating run-time counters or executable
+stubs. `--coverage --verbose` lists every import, its patch source when matched,
+and its IAT RVA/VA. Normal execution installs counted stubs and sentinels,
+starts a child, and reports the first exit or captured exception. `--stats`
+prints per-slot call counts after the child stops; `--stats --verbose` also
+lists zero-call slots. `--patch-dir=DIR` overrides the recursive module search
+path `../patches/`, relative to the loader's working directory.
 
-**Planned CLI.** `./loader <exe>` runs the PE in a child and reports its exit,
-first unresolved import, or fault. Detailed logs, run statistics, and import
-implementation coverage are optional. Flag names are provisional.
+**IAT model.** `struct iat_patch_export` records one DLL/API replacement, its
+`PE_MS_ABI` target, and implementation level. `struct iat_patch_registry`
+loads every export from patch modules without consulting the PE. Ordinal API
+names use the normalized form `#<decimal number>`, such as `#42`, so registry
+matching always uses DLL name plus API name. Use `find_by_name` for matching
+and `find_by_index` to enumerate exports.
 
-1. Parse PE bounds and inventory imports. Map sections at the preferred base
-   with `MAP_FIXED_NOREPLACE` and apply PE protections.
-2. Bind IAT slots and identify unresolved imports explicitly. An unresolved call
-   must stop execution.
-3. Add child execution, pipe events, and `ptrace` stop reports. Use Ghidra to
-   identify the caller at a stop.
-4. Track shim implementation status separately from per-run call counts and
-   report coverage.
+`struct iat` represents the PE's IAT directory and owns a list of
+`struct iat_slot` records. Each slot has its own RVA because entries need not
+form one contiguous array. A slot points to its matched patch, owns its
+run-time `num_calls` counter, and stores its generated `assembly_stub` pointer
+when patched. The IAT owns the page-rounded RW-then-RX mmap backing those stub
+pointers. Unmatched slots point directly to their inaccessible sentinel; a
+faulting RIP identifies the slot by its index in the sentinel range. The patch
+level is read from the matched export; a slot without one is UNIMPLEMENTED.
+
+**Run lifecycle.** Coverage uses ordinary metadata slots and creates no
+counters or executable stubs. For a run, the parent maps the PE, moves the IAT
+slots into `MAP_SHARED` memory and initializes run-only call counters so child
+increments remain visible, emits one stub per patched slot, and writes each stub or sentinel address to
+the actual IAT cell using that slot's RVA. Each stub atomically increments its
+slot's `num_calls` then tail-jumps to the patch target. The child applies PE
+section permissions, creates the current placeholder GS/TEB page, and enters
+the PE entry point. The runtime declarations live in `include/run.h`.
+`src/channel.c` combines pipe and signal notifications and returns one completed
+event. `src/run.c` owns the child lifecycle and accounts for unresolved IAT
+calls. `src/event.c` prints the event. The
+Linux GS/TEB setup is incomplete, and PE TLS callbacks are not yet invoked.

@@ -4,33 +4,41 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "tiny_error.h"
+#include "tiny_err.h"
 #include "pe.h"
 
 struct pe_mapped_image;
 
 /**
- * @brief Reserve and populate a PE image at its preferred virtual base.
+ * @brief Reserve and populate an image with all headers and sections read-only.
  *
- * This maps headers and sections but does not apply imports, TLS setup, or
- * execute any image instruction. The no-replace reservation makes a base
- * collision an explicit failure instead of clobbering host process mappings.
+ * The mapping is suitable for a supervisor that forks a child to apply
+ * process-local fixups and executable protections to its private COW copy.
  *
- * @param pe Parsed PE source; must remain alive for this call.
+ * @param pe Parsed PE source; must remain alive while the image is mapped.
  * @param out Receives an owned mapping object on success; set to NULL on error.
- * @param error Optional diagnostic, populated on failure and untouched on
+ * @param err Optional diagnostic, populated on failure and untouched on
  *              success; NULL disables diagnostic text.
  *
- * @return 0 on success; nonzero when the image is unsupported, the preferred
- *         range is occupied, or mapping/protection setup fails.
- *
- * @note Call this in the future tracee process, not the long-lived supervisor:
- *       the returned addresses describe only the calling process's mappings.
+ * @return 0 on success; nonzero when the image cannot be mapped read-only.
  */
-int pe_image_map(const struct pe_file *pe, struct pe_mapped_image **out, struct tiny_error *error);
+int pe_image_map_readonly(const struct pe_file *pe, struct pe_mapped_image **out, struct tiny_err *err);
 
 /**
- * @brief Release an image mapping created by pe_image_map.
+ * @brief Apply PE section permissions to a read-only image mapping.
+ *
+ * Call in a forked child when the supervisor must retain a read-only baseline.
+ *
+ * @param image Image mapping created by pe_image_map_readonly.
+ * @param err Optional diagnostic, populated on failure and untouched on
+ *              success; NULL disables diagnostic text.
+ *
+ * @return 0 on success; nonzero if a section's host protections cannot be set.
+ */
+int pe_image_enable_execution(struct pe_mapped_image *image, struct tiny_err *err);
+
+/**
+ * @brief Release an image mapping created by pe_image_map_readonly.
  *
  * @param image Mapping to release; NULL is accepted.
  *
@@ -69,5 +77,22 @@ size_t pe_image_size(const struct pe_mapped_image *image);
  *       write loader fixups must use an API that performs and restores them.
  */
 void *pe_image_rva_ptr(struct pe_mapped_image *image, uint32_t rva, size_t length);
+
+/**
+ * @brief Write a loader fixup to one page of a mapped image.
+ *
+ * The page's PE protection is restored before returning.
+ *
+ * @param image Valid mapped-image object.
+ * @param rva Destination image-relative virtual address.
+ * @param data Source bytes; must not be NULL when length is nonzero.
+ * @param length Number of bytes to copy; must fit in one mapped host page.
+ * @param err Optional diagnostic, populated on failure and untouched on
+ *              success; NULL disables diagnostic text.
+ *
+ * @return 0 on success; nonzero if the range is invalid or page protection
+ *         cannot be changed.
+ */
+int pe_image_write(struct pe_mapped_image *image, uint32_t rva, const void *data, size_t length, struct tiny_err *err);
 
 #endif /* __LOADER_IMAGE_H__ */
