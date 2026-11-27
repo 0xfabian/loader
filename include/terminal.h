@@ -63,6 +63,20 @@ const char *terminal_color_reset(bool enabled);
 const char *terminal_label_color(bool enabled);
 
 /**
+ * @brief Return the color for register names.
+ *
+ * @param enabled Whether terminal colors should be emitted.
+ */
+const char *terminal_register_name_color(bool enabled);
+
+/**
+ * @brief Return the color for register values.
+ *
+ * @param enabled Whether terminal colors should be emitted.
+ */
+const char *terminal_register_value_color(bool enabled);
+
+/**
  * @brief Return the shared color for register and address values.
  *
  * @param enabled Whether terminal colors should be emitted.
