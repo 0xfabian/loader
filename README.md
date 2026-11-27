@@ -31,13 +31,13 @@ current working directory. Use `--patch-dir=DIR` to select another directory.
 
 - Default mode runs the PE entry point in a child and reports its first setup
   error, unresolved IAT call, or other captured fault.
-- `--coverage` shows overall and per-DLL import counts by patch level and
-  percentage. It exits before allocating shared run counters or executable
-  stubs.
-- `--coverage --verbose` lists each imported DLL/API, its matching patch source
-  when present, and its IAT RVA and VA.
+- `--coverage` shows patched/total API counts per DLL and overall. It exits
+  before allocating shared run counters or executable stubs.
+- `--coverage --verbose` lists each import and its implementation level. Long
+  API names are shortened to fit the terminal width.
 - `--stats` reports elapsed time and per-slot calls observed before execution
-  stopped. `--stats --verbose` also lists zero-call slots and patch provenance.
+  stopped. `--stats --verbose` also lists zero-call slots and implementation
+  levels.
 - `--color=auto|always|never` controls terminal colors; `auto` is the default.
 
 ## IAT and patch model
@@ -50,9 +50,9 @@ imports are normalized to API names such as `#42` for matching and reporting.
 Patch modules publish `iat_patch_export` records. The independent
 `iat_patch_registry` loads these records from shared objects and retains the
 module handles. Each export contains the DLL/API key, Microsoft-ABI target
-function, and implementation level (`FULL`, `PARTIAL`, `STUB`, or
-`ERROR_STUB`). The IAT matches these exports by DLL and API name. An import with
-no matching export is `UNIMPLEMENTED`; there is no export record for a missing
+function, and implementation level (`full`, `partial`, `stub`, or `error stub`).
+The IAT matches these exports by DLL and API name. An import with no matching
+export is `unimplemented`; there is no export record for a missing
 implementation.
 
 Coverage uses the parsed slots and matched exports only. During a run, the IAT

@@ -4,6 +4,7 @@
 #include "iat_patch_registry.h"
 #include "cli_options.h"
 #include "tiny_err.h"
+#include "terminal.h"
 #include "run.h"
 #include "iat.h"
 #include "log.h"
@@ -23,6 +24,8 @@ int main(int argc, char **argv)
         cli_options_print_usage(stderr);
         return 2;
     }
+
+    terminal_set_color(options.use_color);
 
     if (options.show_help) {
         cli_options_print_usage(stdout);
@@ -64,6 +67,8 @@ int main(int argc, char **argv)
         if (result != 0) {
             log_err("run_pe: %s", tiny_err_get(&err));
         } else if (options.show_stats) {
+            fputc('\n', stderr);
+            log_info("IAT call statistics");
             result = iat_print_stats(&iat, options.use_color, options.verbose, &err);
 
             if (result != 0)

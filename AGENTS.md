@@ -59,8 +59,10 @@ error paths, and header contracts by hand before finishing a change.
 - Keep observations in result structs. For example, `comm_channel_wait` returns
   success when it captures a fault and records `EVENT_RUNTIME_EXCEPTION` in the result.
   The CLI and report functions present results. Application messages use
-  `log_err`, `log_warn`, `log_info`, or `log_dbg` on stderr. Color only the
-  label when stderr is a terminal.
+  `log_err`, `log_warn`, `log_info`, or `log_dbg` on stderr. Use the shared
+  terminal helpers for colored output: API names are cyan, `@` stays plain,
+  and DLL names are blue. Implementation levels use the same status colors in
+  coverage and verbose stats. Respect the CLI's global color setting.
 
 ## Comments
 
@@ -97,12 +99,14 @@ error paths, and header contracts by hand before finishing a change.
 **Current CLI.** `./loader <exe>` opens the PE, builds an IAT inventory, loads
 patch exports independently, and matches them to IAT slots. `--coverage` prints
 patch coverage and exits before allocating run-time counters or executable
-stubs. `--coverage --verbose` lists every import, its patch source when matched,
-and its IAT RVA/VA. Normal execution installs counted stubs and sentinels,
-starts a child, and reports the first exit or captured exception. `--stats`
-prints per-slot call counts after the child stops; `--stats --verbose` also
-lists zero-call slots. `--patch-dir=DIR` overrides the recursive module search
-path `../patches/`, relative to the loader's working directory.
+stubs. `--coverage` lists patched/total counts per DLL; `--coverage --verbose`
+adds imports and lowercase implementation levels, shortening long API names to
+fit the terminal. Normal execution installs
+counted stubs and sentinels, starts a child, and reports the first exit or
+captured exception. `--stats` prints called slots; `--stats --verbose` also
+lists zero-call slots and lowercase implementation levels. `--patch-dir=DIR`
+overrides the recursive module search path `../patches/`, relative to the
+loader's working directory.
 
 **IAT model.** `struct iat_patch_export` records one DLL/API replacement, its
 `PE_MS_ABI` target, and implementation level. `struct iat_patch_registry`

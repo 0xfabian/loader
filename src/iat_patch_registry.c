@@ -12,22 +12,23 @@
 #include <sys/stat.h>
 
 #include "iat_patch_registry.h"
+#include "terminal.h"
 #include "log.h"
 
 static const char *patch_level_name(enum iat_patch_level level)
 {
     switch (level) {
     case IAT_PATCH_ERROR_STUB:
-        return "ERROR_STUB";
+        return "error stub";
     case IAT_PATCH_STUB:
-        return "STUB";
+        return "stub";
     case IAT_PATCH_PARTIAL:
-        return "PARTIAL";
+        return "partial";
     case IAT_PATCH_FULL:
-        return "FULL";
+        return "full";
     }
 
-    return "INVALID";
+    return "invalid";
 }
 
 static bool patch_level_is_valid(enum iat_patch_level level)
@@ -69,7 +70,7 @@ static int registry_add_export(struct iat_patch_registry *registry,
     const struct iat_patch_export *existing = iat_patch_registry_find_by_name(registry, export->dll_name, export->api_name);
 
     if (existing != NULL) {
-        tiny_err_set(err, "duplicate patch export for %s!%s", export->dll_name, export->api_name);
+        tiny_err_set(err, "duplicate patch export for %s@%s", export->api_name, export->dll_name);
         return -1;
     }
 
@@ -143,7 +144,11 @@ static int load_module(struct iat_patch_registry *registry, const char *path, st
         if (registry_add_export(registry, export, err) != 0)
             goto fail;
 
-        log_dbg("loaded patch export %s!%s %s from %s", export->dll_name, export->api_name, patch_level_name(export->level), export->source_file != NULL ? export->source_file : path);
+        bool use_color = terminal_color_enabled(stderr);
+
+        const char *level = patch_level_name(export->level);
+
+        log_dbg("registered %s%s%s@%s%s%s as %s%s%s from %s", terminal_api_color(use_color), export->api_name, terminal_color_reset(use_color), terminal_dll_color(use_color), export->dll_name, terminal_color_reset(use_color), terminal_status_color(use_color, level), level, terminal_color_reset(use_color), export->source_file != NULL ? export->source_file : path);
     }
 
     tiny_err_set(err, "patch module '%s' has no NULL terminator within 4096 exports", path);

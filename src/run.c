@@ -211,11 +211,11 @@ int run_pe(const struct pe_file *pe, struct iat *iat, struct tiny_err *err)
             continue;
         }
 
-        if (has_entry_time)
-            print_elapsed(&entry_time);
-
         record_missing_call(iat, &event);
         event_print(&event);
+
+        if (has_entry_time)
+            print_elapsed(&entry_time);
 
         break;
     }

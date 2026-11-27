@@ -9,10 +9,11 @@
 #include <sys/mman.h>
 #include <unistd.h>
 
-#include "iat.h"
+#include "terminal.h"
 #include "image.h"
-#include "log.h"
 #include "misc.h"
+#include "iat.h"
+#include "log.h"
 
 /*
  * The IAT owns the import-slot inventory and all run-time binding state.
@@ -32,42 +33,260 @@ static const char *slot_api_name(const struct iat_slot *slot)
 static const char *slot_status_name(const struct iat_slot *slot)
 {
     if (slot->patch == NULL)
-        return "UNIMPLEMENTED";
+        return "unimplemented";
 
     switch (slot->patch->level) {
     case IAT_PATCH_ERROR_STUB:
-        return "ERROR_STUB";
+        return "error stub";
     case IAT_PATCH_STUB:
-        return "STUB";
+        return "stub";
     case IAT_PATCH_PARTIAL:
-        return "PARTIAL";
+        return "partial";
     case IAT_PATCH_FULL:
-        return "FULL";
+        return "full";
     }
 
-    return "INVALID";
+    return "invalid";
 }
 
 static const char *slot_status_color(bool enabled, const struct iat_slot *slot)
 {
-    if (!enabled)
-        return "";
+    return terminal_status_color(enabled, slot_status_name(slot));
+}
 
-    if (slot->patch == NULL)
-        return "\033[2;37m";
+static bool dll_seen_before(const struct iat *iat, size_t index);
+static uint64_t slot_call_count(const struct iat_slot *slot);
 
-    switch (slot->patch->level) {
-    case IAT_PATCH_ERROR_STUB:
-        return "\033[1;31m";
-    case IAT_PATCH_STUB:
-        return "\033[1;36m";
-    case IAT_PATCH_PARTIAL:
-        return "\033[1;33m";
-    case IAT_PATCH_FULL:
-        return "\033[1;32m";
+static void print_padding(size_t count)
+{
+    for (size_t i = 0; i < count; ++i)
+        putchar(' ');
+}
+
+static size_t max_dll_name_width(const struct iat *iat)
+{
+    size_t width = 0;
+
+    for (size_t i = 0; i < iat->slot_count; ++i) {
+        if (!dll_seen_before(iat, i)) {
+            size_t name_width = strlen(iat->slots[i].dll_name);
+
+            if (name_width > width)
+                width = name_width;
+        }
     }
 
-    return "";
+    return width;
+}
+
+static size_t max_api_name_width(const struct iat *iat, const char *dll_name, bool called_only)
+{
+    size_t width = 0;
+
+    for (size_t i = 0; i < iat->slot_count; ++i) {
+        const struct iat_slot *slot = &iat->slots[i];
+
+        if (dll_name != NULL && strcasecmp(slot->dll_name, dll_name) != 0)
+            continue;
+
+        if (called_only && slot_call_count(slot) == 0)
+            continue;
+
+        size_t name_width = strlen(slot_api_name(slot));
+
+        if (name_width > width)
+            width = name_width;
+    }
+
+    return width;
+}
+
+static size_t max_status_name_width(const struct iat *iat, const char *dll_name)
+{
+    size_t width = 0;
+
+    for (size_t i = 0; i < iat->slot_count; ++i) {
+        const struct iat_slot *slot = &iat->slots[i];
+
+        if (dll_name != NULL && strcasecmp(slot->dll_name, dll_name) != 0)
+            continue;
+
+        size_t name_width = strlen(slot_status_name(slot));
+
+        if (name_width > width)
+            width = name_width;
+    }
+
+    return width;
+}
+
+static size_t decimal_width(size_t value)
+{
+    size_t width = 1;
+
+    while (value >= 10) {
+        value /= 10;
+        ++width;
+    }
+
+    return width;
+}
+
+static size_t decimal_width_u64(uint64_t value)
+{
+    size_t width = 1;
+
+    while (value >= 10) {
+        value /= 10;
+        ++width;
+    }
+
+    return width;
+}
+
+static size_t print_component(FILE *stream, const char *text, size_t width, const char *color_code, bool color)
+{
+    size_t text_width = strlen(text);
+
+    fputs(color_code, stream);
+
+    if (text_width <= width) {
+        fputs(text, stream);
+        fputs(terminal_color_reset(color), stream);
+        return text_width;
+    }
+
+    if (width >= 3) {
+        fwrite(text, 1, width - 3, stream);
+        fputs("...", stream);
+    } else {
+        for (size_t i = 0; i < width; ++i)
+            fputc('.', stream);
+    }
+
+    fputs(terminal_color_reset(color), stream);
+
+    return width;
+}
+
+static void print_api_column(const char *api_name, size_t width, bool color)
+{
+    size_t printed_width = print_component(stdout, api_name, width, terminal_api_color(color), color);
+
+    print_padding(width - printed_width + 2);
+}
+
+static void print_import_column(const struct iat_slot *slot, size_t width, bool color)
+{
+    size_t api_width = strlen(slot_api_name(slot));
+    size_t dll_width = strlen(slot->dll_name);
+    size_t visible_api_width;
+    size_t visible_dll_width;
+
+    if (width == 0)
+        return;
+
+    if (width == 1) {
+        (void)print_component(stdout, slot_api_name(slot), 1, terminal_api_color(color), color);
+        return;
+    }
+
+    if (api_width + 1 + dll_width <= width) {
+        visible_api_width = print_component(stdout, slot_api_name(slot), api_width, terminal_api_color(color), color);
+        fputc('@', stdout);
+        visible_dll_width = print_component(stdout, slot->dll_name, dll_width, terminal_dll_color(color), color);
+    } else if (dll_width + 4 <= width) {
+        size_t api_limit = width - dll_width - 1;
+
+        visible_api_width = print_component(stdout, slot_api_name(slot), api_limit, terminal_api_color(color), color);
+        fputc('@', stdout);
+        visible_dll_width = print_component(stdout, slot->dll_name, dll_width, terminal_dll_color(color), color);
+    } else {
+        size_t api_limit = width > 4 ? 3 : 1;
+        size_t dll_limit = width - api_limit - 1;
+
+        if (dll_limit == 0) {
+            api_limit = 0;
+            dll_limit = width - 1;
+        }
+
+        visible_api_width = print_component(stdout, slot_api_name(slot), api_limit, terminal_api_color(color), color);
+        fputc('@', stdout);
+        visible_dll_width = print_component(stdout, slot->dll_name, dll_limit, terminal_dll_color(color), color);
+    }
+
+    print_padding(width - visible_api_width - 1 - visible_dll_width + 2);
+}
+
+static size_t print_name_column(const char *name, size_t width, const char *name_color, bool color)
+{
+    size_t visible_width = print_component(stdout, name, width, name_color, color);
+
+    print_padding(width - visible_width + 2);
+
+    return visible_width;
+}
+
+static size_t coverage_row_width(size_t name_width, size_t ratio_width)
+{
+    return name_width + 2 + ratio_width;
+}
+
+static void print_coverage_row(const char *name, size_t name_width, size_t ratio_width, size_t patched, size_t total, bool color, bool color_name)
+{
+    char ratio[64];
+
+    if (color_name)
+        print_name_column(name, name_width, terminal_dll_color(color), color);
+    else
+        print_name_column(name, name_width, "", false);
+
+    (void)snprintf(ratio, sizeof(ratio), "%zu/%zu", patched, total);
+    fputs(ratio, stdout);
+    print_padding(ratio_width - strlen(ratio));
+    putchar('\n');
+}
+
+static size_t max_import_name_width(const struct iat *iat, bool called_only)
+{
+    size_t width = 0;
+
+    for (size_t i = 0; i < iat->slot_count; ++i) {
+        const struct iat_slot *slot = &iat->slots[i];
+
+        if (called_only && slot_call_count(slot) == 0)
+            continue;
+
+        size_t name_width = strlen(slot_api_name(slot)) + 1 + strlen(slot->dll_name);
+
+        if (name_width > width)
+            width = name_width;
+    }
+
+    return width;
+}
+
+static size_t max_call_count_width(const struct iat *iat, const char *dll_name, bool called_only)
+{
+    size_t width = 0;
+
+    for (size_t i = 0; i < iat->slot_count; ++i) {
+        const struct iat_slot *slot = &iat->slots[i];
+        uint64_t calls = slot_call_count(slot);
+
+        if (dll_name != NULL && strcasecmp(slot->dll_name, dll_name) != 0)
+            continue;
+
+        if (called_only && calls == 0)
+            continue;
+
+        size_t value_width = decimal_width_u64(calls);
+
+        if (value_width > width)
+            width = value_width;
+    }
+
+    return width;
 }
 
 static bool dll_seen_before(const struct iat *iat, size_t index)
@@ -85,20 +304,6 @@ static bool dll_seen_before(const struct iat *iat, size_t index)
 static uint64_t slot_call_count(const struct iat_slot *slot)
 {
     return atomic_load_explicit(&slot->num_calls, memory_order_relaxed);
-}
-
-static size_t count_status(const struct iat *iat, const char *dll_name, const char *status)
-{
-    size_t count = 0;
-
-    for (size_t i = 0; i < iat->slot_count; ++i) {
-        const struct iat_slot *slot = &iat->slots[i];
-
-        if (strcasecmp(slot->dll_name, dll_name) == 0 && strcmp(slot_status_name(slot), status) == 0)
-            ++count;
-    }
-
-    return count;
 }
 
 static uint64_t count_dll_calls(const struct iat *iat, const char *dll_name)
@@ -289,9 +494,6 @@ int iat_match_patches(struct iat *iat, const struct iat_patch_registry *registry
     for (size_t i = 0; i < iat->slot_count; ++i) {
         struct iat_slot *slot = &iat->slots[i];
         slot->patch = iat_patch_registry_find_by_name(registry, slot->dll_name, slot_api_name(slot));
-
-        if (slot->patch != NULL)
-            log_info("matched IAT patch %s!%s %s at RVA 0x%08x", slot->dll_name, slot_api_name(slot), slot_status_name(slot), slot->rva);
     }
 
     for (size_t i = 0; i < registry->export_count; ++i) {
@@ -305,8 +507,11 @@ int iat_match_patches(struct iat *iat, const struct iat_patch_registry *registry
             }
         }
 
-        if (!used)
-            log_warn("patch export is not used by this PE: %s!%s from %s", export->dll_name, export->api_name, export->source_file != NULL ? export->source_file : "unknown source");
+        if (!used) {
+            bool use_color = terminal_color_enabled(stderr);
+
+            log_warn("patch export is not used by this PE: %s%s%s@%s%s%s from %s", terminal_api_color(use_color), export->api_name, terminal_color_reset(use_color), terminal_dll_color(use_color), export->dll_name, terminal_color_reset(use_color), export->source_file != NULL ? export->source_file : "unknown source");
+        }
     }
 
     return 0;
@@ -351,7 +556,7 @@ int iat_sync_to_image(struct iat *iat, struct pe_mapped_image *image, struct tin
 
         if (slot->patch != NULL) {
             if (slot->assembly_stub == NULL) {
-                tiny_err_set(err, "matched IAT patch %s!%s has no generated stub", slot->dll_name, slot_api_name(slot));
+                tiny_err_set(err, "matched IAT patch %s@%s has no generated stub", slot_api_name(slot), slot->dll_name);
                 return -1;
             }
 
@@ -510,66 +715,57 @@ int iat_print_coverage(const struct iat *iat, bool color, bool verbose, struct t
         return -1;
     }
 
-    size_t dll_count = 0;
     size_t patched_count = 0;
-    size_t full_count = 0;
-    size_t partial_count = 0;
-    size_t stub_count = 0;
-    size_t error_stub_count = 0;
-    size_t unimplemented_count = 0;
+    size_t dll_name_width = max_dll_name_width(iat);
+    size_t columns = terminal_columns(stdout);
+    size_t ratio_width = 2 * decimal_width(iat->slot_count) + 1;
+    size_t dll_name_limit = columns > ratio_width + 2 ? columns - ratio_width - 2 : 1;
+
+    if (dll_name_width > dll_name_limit)
+        dll_name_width = dll_name_limit;
+
+    if (dll_name_width < strlen("total") && dll_name_limit >= strlen("total"))
+        dll_name_width = strlen("total");
+
+    size_t table_width = coverage_row_width(dll_name_width, ratio_width);
 
     for (size_t i = 0; i < iat->slot_count; ++i) {
-        const struct iat_slot *slot = &iat->slots[i];
-
-        if (!dll_seen_before(iat, i))
-            ++dll_count;
-
-        if (slot->patch == NULL) {
-            ++unimplemented_count;
-            continue;
-        }
-
-        ++patched_count;
-
-        switch (slot->patch->level) {
-        case IAT_PATCH_FULL:
-            ++full_count;
-            break;
-        case IAT_PATCH_PARTIAL:
-            ++partial_count;
-            break;
-        case IAT_PATCH_STUB:
-            ++stub_count;
-            break;
-        case IAT_PATCH_ERROR_STUB:
-            ++error_stub_count;
-            break;
-        }
+        if (iat->slots[i].patch != NULL)
+            ++patched_count;
     }
-
-    double percent = iat->slot_count == 0 ? 0.0 : (double)patched_count * 100.0 / (double)iat->slot_count;
-    printf("IAT patch coverage: %zu/%zu APIs (%.1f%%) across %zu DLLs\n", patched_count, iat->slot_count, percent, dll_count);
-    printf("  FULL %zu  PARTIAL %zu  STUB %zu  ERROR_STUB %zu  UNIMPLEMENTED %zu\n", full_count, partial_count, stub_count, error_stub_count, unimplemented_count);
-    puts("Coverage reflects matched patch exports; it does not execute the PE.");
 
     for (size_t i = 0; i < iat->slot_count; ++i) {
         if (dll_seen_before(iat, i))
             continue;
 
         const char *dll_name = iat->slots[i].dll_name;
-        size_t dll_unimplemented = count_status(iat, dll_name, "UNIMPLEMENTED");
-        size_t dll_error_stub = count_status(iat, dll_name, "ERROR_STUB");
-        size_t dll_stub = count_status(iat, dll_name, "STUB");
-        size_t dll_partial = count_status(iat, dll_name, "PARTIAL");
-        size_t dll_full = count_status(iat, dll_name, "FULL");
-        size_t dll_total = dll_unimplemented + dll_error_stub + dll_stub + dll_partial + dll_full;
-        size_t dll_patched = dll_error_stub + dll_stub + dll_partial + dll_full;
-        double dll_percent = dll_total == 0 ? 0.0 : (double)dll_patched * 100.0 / (double)dll_total;
+        size_t dll_total = 0;
+        size_t dll_patched = 0;
 
-        printf("\n%s: %zu/%zu (%.1f%%); FULL %zu, PARTIAL %zu, STUB %zu, ERROR_STUB %zu, UNIMPLEMENTED %zu\n", dll_name, dll_patched, dll_total, dll_percent, dll_full, dll_partial, dll_stub, dll_error_stub, dll_unimplemented);
+        for (size_t j = 0; j < iat->slot_count; ++j) {
+            if (strcasecmp(iat->slots[j].dll_name, dll_name) != 0)
+                continue;
+
+            ++dll_total;
+
+            if (iat->slots[j].patch != NULL)
+                ++dll_patched;
+        }
+
+        print_coverage_row(dll_name, dll_name_width, ratio_width, dll_patched, dll_total, color, true);
 
         if (!verbose)
             continue;
+
+        size_t api_name_width = max_api_name_width(iat, dll_name, false);
+        size_t status_name_width = max_status_name_width(iat, dll_name);
+        size_t api_limit = columns > 6 + status_name_width ? columns - 6 - status_name_width : 1;
+
+        if (api_name_width > api_limit)
+            api_name_width = api_limit;
+
+        if (api_name_width == 0)
+            api_name_width = 1;
 
         for (size_t j = 0; j < iat->slot_count; ++j) {
             const struct iat_slot *slot = &iat->slots[j];
@@ -577,23 +773,30 @@ int iat_print_coverage(const struct iat *iat, bool color, bool verbose, struct t
             if (strcasecmp(slot->dll_name, dll_name) != 0)
                 continue;
 
-            printf("  %s%-14s%s %-32s IAT RVA 0x%08x / VA 0x%016" PRIx64,
-                   slot_status_color(color, slot), slot_status_name(slot), color ? "\033[0m" : "", slot_api_name(slot), slot->rva, iat->image_base + slot->rva);
+            size_t line_width = 6 + api_name_width + status_name_width;
 
-            if (slot->patch != NULL)
-                printf("  source %s", slot->patch->source_file != NULL ? slot->patch->source_file : "unknown");
-            else
-                printf("  no matching patch module");
+            if (line_width > table_width)
+                table_width = line_width;
 
-            if (slot->delay_loaded)
-                printf("  delay");
-
+            printf("  - ");
+            print_api_column(slot_api_name(slot), api_name_width, color);
+            printf("%s%s%s", slot_status_color(color, slot), slot_status_name(slot), terminal_color_reset(color));
             putchar('\n');
         }
     }
 
     if (iat->slot_count == 0)
-        puts("  (no imports)");
+        puts("(no imports)");
+    else {
+        fputs(terminal_divider_color(color), stdout);
+
+        for (size_t i = 0; i < table_width; ++i)
+            putchar('-');
+
+        fputs(terminal_color_reset(color), stdout);
+        putchar('\n');
+        print_coverage_row("total", dll_name_width, ratio_width, patched_count, iat->slot_count, color, false);
+    }
 
     if (ferror(stdout) != 0) {
         tiny_err_set(err, "failed writing IAT coverage report to stdout");
@@ -610,18 +813,39 @@ int iat_print_stats(const struct iat *iat, bool color, bool verbose, struct tiny
         return -1;
     }
 
-    size_t called_apis = 0;
-    uint64_t total_calls = 0;
+    size_t import_name_width = max_import_name_width(iat, true);
+    size_t global_call_width = max_call_count_width(iat, NULL, true);
 
-    for (size_t i = 0; i < iat->slot_count; ++i) {
-        uint64_t calls = slot_call_count(&iat->slots[i]);
-        total_calls += calls;
+    if (iat->slot_count == 0) {
+        puts("(no imports)");
 
-        if (calls != 0)
-            ++called_apis;
+        if (ferror(stdout) != 0) {
+            tiny_err_set(err, "failed writing IAT call report to stdout");
+            return -1;
+        }
+
+        return 0;
     }
 
-    printf("IAT calls: %" PRIu64 " across %zu imported APIs\n", total_calls, called_apis);
+    if (!verbose && global_call_width == 0) {
+        puts("(no API calls observed)");
+
+        if (ferror(stdout) != 0) {
+            tiny_err_set(err, "failed writing IAT call report to stdout");
+            return -1;
+        }
+
+        return 0;
+    }
+
+    size_t columns = terminal_columns(stdout);
+
+    if (!verbose) {
+        size_t name_limit = columns > global_call_width + 8 ? columns - global_call_width - 8 : 1;
+
+        if (import_name_width > name_limit)
+            import_name_width = name_limit;
+    }
 
     for (size_t i = 0; i < iat->slot_count; ++i) {
         if (dll_seen_before(iat, i))
@@ -633,7 +857,23 @@ int iat_print_stats(const struct iat *iat, bool color, bool verbose, struct tiny
         if (dll_calls == 0 && !verbose)
             continue;
 
-        printf("\n%s: %" PRIu64 " call%s\n", dll_name, dll_calls, dll_calls == 1 ? "" : "s");
+        if (verbose) {
+            terminal_print_dll(stdout, dll_name, color);
+            putchar(':');
+            putchar('\n');
+        }
+
+        size_t api_name_width = max_api_name_width(iat, dll_name, !verbose);
+        size_t status_name_width = max_status_name_width(iat, dll_name);
+        size_t call_width = max_call_count_width(iat, dll_name, !verbose);
+
+        if (verbose) {
+            size_t fixed_width = 12 + status_name_width + call_width;
+            size_t api_limit = columns > fixed_width ? columns - fixed_width : 1;
+
+            if (api_name_width > api_limit)
+                api_name_width = api_limit;
+        }
 
         for (size_t j = 0; j < iat->slot_count; ++j) {
             const struct iat_slot *slot = &iat->slots[j];
@@ -642,20 +882,20 @@ int iat_print_stats(const struct iat *iat, bool color, bool verbose, struct tiny
             if (strcasecmp(slot->dll_name, dll_name) != 0 || (calls == 0 && !verbose))
                 continue;
 
-            printf("  %s%-14s%s %-32s x%-8" PRIu64,
-                   slot_status_color(color, slot), slot_status_name(slot), color ? "\033[0m" : "", slot_api_name(slot), calls);
-
-            if (verbose && slot->patch != NULL)
-                printf(" source %s", slot->patch->source_file != NULL ? slot->patch->source_file : "unknown");
-            else if (verbose)
-                printf(" no matching patch module");
-
-            putchar('\n');
+            if (verbose) {
+                printf("  ");
+                print_api_column(slot_api_name(slot), api_name_width, color);
+                printf("%s%s%s", slot_status_color(color, slot), slot_status_name(slot), terminal_color_reset(color));
+                print_padding(status_name_width - strlen(slot_status_name(slot)) + 2);
+                print_padding(call_width - decimal_width_u64(calls));
+                printf("%" PRIu64 " calls\n", calls);
+            } else {
+                print_import_column(slot, import_name_width, color);
+                print_padding(global_call_width - decimal_width_u64(calls));
+                printf("%" PRIu64 " calls\n", calls);
+            }
         }
     }
-
-    if (total_calls == 0)
-        puts("  No imported API calls were observed.");
 
     if (ferror(stdout) != 0) {
         tiny_err_set(err, "failed writing IAT call report to stdout");

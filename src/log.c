@@ -1,14 +1,13 @@
-#define _POSIX_C_SOURCE 200809L
-#include <stdbool.h>
-#include <unistd.h>
 #include <stdarg.h>
+#include <stdbool.h>
 #include <stdio.h>
 
+#include "terminal.h"
 #include "log.h"
 
 static void log_vwrite(const char *label, const char *color, const char *format, va_list args)
 {
-    bool use_color = isatty(STDERR_FILENO) != 0;
+    bool use_color = terminal_color_enabled(stderr);
 
     if (use_color)
         fprintf(stderr, "%s[%s]\033[0m ", color, label);

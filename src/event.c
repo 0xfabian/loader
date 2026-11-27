@@ -3,8 +3,8 @@
 #include <inttypes.h>
 #include <signal.h>
 #include <stdio.h>
-#include <string.h>
 
+#include "terminal.h"
 #include "event.h"
 #include "iat.h"
 #include "log.h"
@@ -57,36 +57,54 @@ static const char *fault_cause(int signal_number, int signal_code)
     return signal_code == SI_KERNEL ? "kernel-reported trap" : "see signal code";
 }
 
+static void print_register_pair(const char *first_name, uint64_t first_value, const char *second_name, uint64_t second_value, bool color)
+{
+    fprintf(stderr, "    %s%-8s%s %s0x%016" PRIx64 "%s  %s%-8s%s %s0x%016" PRIx64 "%s\n", terminal_label_color(color), first_name, terminal_color_reset(color), terminal_value_color(color), first_value, terminal_color_reset(color), terminal_label_color(color), second_name, terminal_color_reset(color), terminal_value_color(color), second_value, terminal_color_reset(color));
+}
+
+static void print_selector_pair(const char *first_name, uint64_t first_value, const char *second_name, uint64_t second_value, bool color)
+{
+    fprintf(stderr, "    %s%-8s%s %s0x%04" PRIx64 "%s  %s%-8s%s %s0x%04" PRIx64 "%s\n", terminal_label_color(color), first_name, terminal_color_reset(color), terminal_value_color(color), first_value, terminal_color_reset(color), terminal_label_color(color), second_name, terminal_color_reset(color), terminal_value_color(color), second_value, terminal_color_reset(color));
+}
+
 static void print_exception(const struct runtime_exception *exception)
 {
-    const char *signal_name = sigabbrev_np(exception->signal_number);
     const struct iat_slot *slot = exception->missing_slot;
+    bool color = terminal_color_enabled(stderr);
 
-    if (slot != NULL)
-        log_err("execution stopped at unresolved IAT API %s!%s (RVA 0x%08x)", slot->dll_name, slot->api_name, slot->rva);
-
-    if (!exception->has_registers) {
-        log_err("process %ld terminated by signal %d (%s)", (long)exception->pid, exception->signal_number, strsignal(exception->signal_number));
-        return;
+    if (slot != NULL) {
+        fprintf(stderr, "%s[STOP]%s program gracefully stopped due to unimplemented IAT entry ", terminal_label_color(color), terminal_color_reset(color));
+        terminal_print_import(stderr, slot->api_name, slot->dll_name, color);
+        fputc('\n', stderr);
+    } else {
+        log_err("program stopped: %s", fault_cause(exception->signal_number, exception->signal_code));
     }
+
+    if (!exception->has_registers)
+        return;
 
     const struct user_regs_struct *registers = &exception->registers;
 
-    log_err("process %ld stopped on SIG%s (signal %d, si_code %d): %s", (long)exception->pid, signal_name != NULL ? signal_name : "?", exception->signal_number, exception->signal_code, fault_cause(exception->signal_number, exception->signal_code));
+    if (slot == NULL && exception->has_fault_address)
+        fprintf(stderr, "  %sfault address%s  %s0x%016" PRIxPTR "%s\n", terminal_label_color(color), terminal_color_reset(color), terminal_value_color(color), exception->fault_address, terminal_color_reset(color));
 
-    if (exception->has_fault_address)
-        fprintf(stderr, "  si_addr %016" PRIxPTR "\n", exception->fault_address);
+    if (slot == NULL && exception->has_return_address)
+        fprintf(stderr, "  %sstack[0] candidate%s  %s0x%016" PRIxPTR "%s\n", terminal_label_color(color), terminal_color_reset(color), terminal_value_color(color), exception->return_address, terminal_color_reset(color));
 
-    if (exception->has_return_address)
-        log_info("stack return candidate: 0x%016" PRIxPTR, exception->return_address);
-
-    fprintf(stderr, "  rip %016llx  rsp %016llx  rbp %016llx  rflags %016llx\n", registers->rip, registers->rsp, registers->rbp, registers->eflags);
-    fprintf(stderr, "  rax %016llx  rbx %016llx  rcx %016llx  rdx    %016llx\n", registers->rax, registers->rbx, registers->rcx, registers->rdx);
-    fprintf(stderr, "  rsi %016llx  rdi %016llx  r8  %016llx  r9     %016llx\n", registers->rsi, registers->rdi, registers->r8, registers->r9);
-    fprintf(stderr, "  r10 %016llx  r11 %016llx  r12 %016llx  r13    %016llx\n", registers->r10, registers->r11, registers->r12, registers->r13);
-    fprintf(stderr, "  r14 %016llx  r15 %016llx\n", registers->r14, registers->r15);
-    fprintf(stderr, "  cs %04llx  ss %04llx  ds %04llx  es %04llx  fs %04llx  gs %04llx\n", registers->cs, registers->ss, registers->ds, registers->es, registers->fs, registers->gs);
-    fprintf(stderr, "  fs_base %016llx  gs_base %016llx\n", registers->fs_base, registers->gs_base);
+    fputs("\n  registers\n", stderr);
+    print_register_pair("RIP", registers->rip, "RSP", registers->rsp, color);
+    print_register_pair("RBP", registers->rbp, "RFLAGS", registers->eflags, color);
+    print_register_pair("RAX", registers->rax, "RBX", registers->rbx, color);
+    print_register_pair("RCX", registers->rcx, "RDX", registers->rdx, color);
+    print_register_pair("RSI", registers->rsi, "RDI", registers->rdi, color);
+    print_register_pair("R8", registers->r8, "R9", registers->r9, color);
+    print_register_pair("R10", registers->r10, "R11", registers->r11, color);
+    print_register_pair("R12", registers->r12, "R13", registers->r13, color);
+    print_register_pair("R14", registers->r14, "R15", registers->r15, color);
+    print_selector_pair("CS", registers->cs, "SS", registers->ss, color);
+    print_selector_pair("DS", registers->ds, "ES", registers->es, color);
+    print_selector_pair("FS", registers->fs, "GS", registers->gs, color);
+    print_register_pair("FS_BASE", registers->fs_base, "GS_BASE", registers->gs_base, color);
 }
 
 void event_print(const struct event *event)
