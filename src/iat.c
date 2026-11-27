@@ -813,6 +813,7 @@ int iat_print_stats(const struct iat *iat, bool color, bool verbose, struct tiny
         return -1;
     }
 
+    putchar('\n');
     puts("Functions called:");
 
     size_t import_name_width = max_import_name_width(iat, true);

@@ -57,6 +57,11 @@ static const char *fault_cause(int signal_number, int signal_code)
     return signal_code == SI_KERNEL ? "kernel-reported trap" : "see signal code";
 }
 
+static void print_register_triplet(const char *first_name, uint64_t first_value, const char *second_name, uint64_t second_value, const char *third_name, uint64_t third_value, bool color)
+{
+    fprintf(stderr, "  %s%-6s%s %s0x%016" PRIx64 "%s %s%-6s%s %s0x%016" PRIx64 "%s %s%-6s%s %s0x%016" PRIx64 "%s\n", terminal_label_color(color), first_name, terminal_color_reset(color), terminal_value_color(color), first_value, terminal_color_reset(color), terminal_label_color(color), second_name, terminal_color_reset(color), terminal_value_color(color), second_value, terminal_color_reset(color), terminal_label_color(color), third_name, terminal_color_reset(color), terminal_value_color(color), third_value, terminal_color_reset(color));
+}
+
 static void print_register_pair(const char *first_name, uint64_t first_value, const char *second_name, uint64_t second_value, bool color)
 {
     fprintf(stderr, "    %s%-8s%s %s0x%016" PRIx64 "%s  %s%-8s%s %s0x%016" PRIx64 "%s\n", terminal_label_color(color), first_name, terminal_color_reset(color), terminal_value_color(color), first_value, terminal_color_reset(color), terminal_label_color(color), second_name, terminal_color_reset(color), terminal_value_color(color), second_value, terminal_color_reset(color));
@@ -91,16 +96,13 @@ static void print_exception(const struct runtime_exception *exception)
     if (slot == NULL && exception->has_return_address)
         fprintf(stderr, "  %sstack[0] candidate%s  %s0x%016" PRIxPTR "%s\n", terminal_label_color(color), terminal_color_reset(color), terminal_value_color(color), exception->return_address, terminal_color_reset(color));
 
-    fputs("\n  registers\n", stderr);
-    print_register_pair("RIP", registers->rip, "RSP", registers->rsp, color);
-    print_register_pair("RBP", registers->rbp, "RFLAGS", registers->eflags, color);
-    print_register_pair("RAX", registers->rax, "RBX", registers->rbx, color);
-    print_register_pair("RCX", registers->rcx, "RDX", registers->rdx, color);
-    print_register_pair("RSI", registers->rsi, "RDI", registers->rdi, color);
-    print_register_pair("R8", registers->r8, "R9", registers->r9, color);
-    print_register_pair("R10", registers->r10, "R11", registers->r11, color);
-    print_register_pair("R12", registers->r12, "R13", registers->r13, color);
-    print_register_pair("R14", registers->r14, "R15", registers->r15, color);
+    fputc('\n', stderr);
+    print_register_triplet("RIP", registers->rip, "RSP", registers->rsp, "RBP", registers->rbp, color);
+    print_register_triplet("RFLAGS", registers->eflags, "RAX", registers->rax, "RBX", registers->rbx, color);
+    print_register_triplet("RCX", registers->rcx, "RDX", registers->rdx, "R8", registers->r8, color);
+    print_register_triplet("R9", registers->r9, "RDI", registers->rdi, "RSI", registers->rsi, color);
+    print_register_triplet("R10", registers->r10, "R11", registers->r11, "R12", registers->r12, color);
+    print_register_triplet("R13", registers->r13, "R14", registers->r14, "R15", registers->r15, color);
     print_selector_pair("CS", registers->cs, "SS", registers->ss, color);
     print_selector_pair("DS", registers->ds, "ES", registers->es, color);
     print_selector_pair("FS", registers->fs, "GS", registers->gs, color);

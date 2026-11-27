@@ -50,12 +50,12 @@ const char *terminal_color_reset(bool enabled)
 
 const char *terminal_label_color(bool enabled)
 {
-    return enabled ? "\033[36m" : "";
+    return enabled ? "\033[1;31m" : "";
 }
 
 const char *terminal_value_color(bool enabled)
 {
-    return enabled ? "\033[97m" : "";
+    return enabled ? "\033[1;33m" : "";
 }
 
 const char *terminal_divider_color(bool enabled)
