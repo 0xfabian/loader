@@ -354,7 +354,12 @@ static int guest_teb_initialize(struct guest_teb *teb, struct guest_peb *peb, vo
     return 0;
 }
 
-static int enter_pe(const struct pe_file *pe, struct pe_mapped_image *image, size_t page_size, int channel_fd, struct tiny_err *err)
+static int enter_pe(const struct pe_file *pe,
+                    struct pe_mapped_image *image,
+                    size_t page_size,
+                    int channel_fd,
+                    int32_t *entry_status,
+                    struct tiny_err *err)
 {
     const struct pe_image_info *info = pe_file_info(pe);
     struct guest_tls_state tls = {0};
@@ -427,7 +432,7 @@ static int enter_pe(const struct pe_file *pe, struct pe_mapped_image *image, siz
     }
 
     pe_entry_point_fn entry = (pe_entry_point_fn)(uintptr_t)(info->image_base + info->entry_rva);
-    entry();
+    *entry_status = entry();
 
     if (syscall(SYS_arch_prctl, ARCH_SET_GS, previous_gs) != 0) {
         tiny_err_set(err, "cannot restore original GS base: %s", strerror(errno));
@@ -457,6 +462,7 @@ fail:
 static _Noreturn void start_child(struct comm_channel *channel, const struct pe_file *pe, struct pe_mapped_image *image, size_t page_size, const struct pe_run_options *options)
 {
     struct tiny_err err = {0};
+    int32_t entry_status = 0;
 
     channel_child_setup(channel);
 
@@ -470,8 +476,8 @@ static _Noreturn void start_child(struct comm_channel *channel, const struct pe_
         tiny_err_set(&err, "PTRACE_TRACEME: %s", strerror(errno));
     else if (raise(SIGSTOP) != 0)
         tiny_err_set(&err, "initial stop: %s", strerror(errno));
-    else if (enter_pe(pe, image, page_size, channel->pipe_write_fd, &err) == 0)
-        _exit(0);
+    else if (enter_pe(pe, image, page_size, channel->pipe_write_fd, &entry_status, &err) == 0)
+        _exit((unsigned char)entry_status);
 
     _exit(channel_send_error(channel->pipe_write_fd, tiny_err_get(&err)) == 0 ? EXIT_FAILURE : 125);
 }
