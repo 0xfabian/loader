@@ -48,6 +48,21 @@ const char *terminal_color_reset(bool enabled)
     return enabled ? "\033[0m" : "";
 }
 
+const char *terminal_thread_id_color(bool enabled)
+{
+    return enabled ? "\033[32m" : "";
+}
+
+const char *terminal_address_color(bool enabled)
+{
+    return enabled ? "\033[33m" : "";
+}
+
+const char *terminal_parameter_color(bool enabled)
+{
+    return enabled ? "\033[35m" : "";
+}
+
 const char *terminal_label_color(bool enabled)
 {
     return enabled ? "\033[1;31m" : "";

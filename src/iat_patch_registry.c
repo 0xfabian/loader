@@ -145,7 +145,6 @@ static int load_module(struct iat_patch_registry *registry, const char *path, st
             goto fail;
 
         bool use_color = terminal_color_enabled(stderr);
-
         const char *level = patch_level_name(export->level);
 
         log_dbg("registered %s%s%s@%s%s%s as %s%s%s from %s", terminal_api_color(use_color), export->api_name, terminal_color_reset(use_color), terminal_dll_color(use_color), export->dll_name, terminal_color_reset(use_color), terminal_status_color(use_color, level), level, terminal_color_reset(use_color), export->source_file != NULL ? export->source_file : path);

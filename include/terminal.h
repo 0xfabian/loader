@@ -56,6 +56,27 @@ const char *terminal_dll_color(bool enabled);
 const char *terminal_color_reset(bool enabled);
 
 /**
+ * @brief Return the color used for a guest thread ID.
+ *
+ * @param enabled Whether terminal colors should be emitted.
+ */
+const char *terminal_thread_id_color(bool enabled);
+
+/**
+ * @brief Return the color used for executable addresses.
+ *
+ * @param enabled Whether terminal colors should be emitted.
+ */
+const char *terminal_address_color(bool enabled);
+
+/**
+ * @brief Return the color used for guest thread parameter pointers.
+ *
+ * @param enabled Whether terminal colors should be emitted.
+ */
+const char *terminal_parameter_color(bool enabled);
+
+/**
  * @brief Return the shared color for diagnostic and register labels.
  *
  * @param enabled Whether terminal colors should be emitted.

@@ -432,6 +432,8 @@ static int enter_pe(const struct pe_file *pe,
     }
 
     pe_entry_point_fn entry = (pe_entry_point_fn)(uintptr_t)(info->image_base + info->entry_rva);
+    log_info("starting executable entry at 0x%016" PRIx64 " (RVA 0x%08" PRIx32 ")",
+             info->image_base + info->entry_rva, info->entry_rva);
     *entry_status = entry();
 
     if (syscall(SYS_arch_prctl, ARCH_SET_GS, previous_gs) != 0) {

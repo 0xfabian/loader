@@ -484,24 +484,6 @@ int iat_match_patches(struct iat *iat, const struct iat_patch_registry *registry
         slot->patch = iat_patch_registry_find_by_name(registry, slot->dll_name, slot_api_name(slot));
     }
 
-    for (size_t i = 0; i < registry->export_count; ++i) {
-        const struct iat_patch_export *export = iat_patch_registry_find_by_index(registry, i);
-        bool used = false;
-
-        for (size_t j = 0; j < iat->slot_count; ++j) {
-            if (iat->slots[j].patch == export) {
-                used = true;
-                break;
-            }
-        }
-
-        if (!used) {
-            bool use_color = terminal_color_enabled(stderr);
-
-            log_warn("patch export is not used by this PE: %s%s%s@%s%s%s from %s", terminal_api_color(use_color), export->api_name, terminal_color_reset(use_color), terminal_dll_color(use_color), export->dll_name, terminal_color_reset(use_color), export->source_file != NULL ? export->source_file : "unknown source");
-        }
-    }
-
     return 0;
 }
 
