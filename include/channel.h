@@ -2,9 +2,12 @@
 #define __LOADER_CHANNEL_H__
 
 #include <signal.h>
+#include <stddef.h>
 
 #include "event.h"
 #include "tiny_err.h"
+
+struct channel_tracee;
 
 struct comm_channel {
     int pipe_read_fd;
@@ -14,6 +17,11 @@ struct comm_channel {
     sigset_t original_mask;
     bool signal_mask_blocked;
     bool child_started;
+    struct channel_tracee *tracees;
+    size_t tracee_count;
+    size_t tracee_capacity;
+    int child_status;
+    bool child_status_valid;
 };
 
 /**

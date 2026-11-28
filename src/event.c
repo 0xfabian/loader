@@ -48,6 +48,9 @@ static const char *fault_cause(int signal_number, int signal_code)
         if (signal_code == TRAP_BRKPT)
             return "breakpoint";
 
+        if (signal_code == SI_KERNEL)
+            return "software breakpoint or kernel trap";
+
         if (signal_code == TRAP_TRACE)
             return "single-step trap";
 
@@ -120,6 +123,8 @@ static void print_exception(const struct runtime_exception *exception)
     const struct iat_slot *slot = exception->missing_slot;
     bool color = terminal_color_enabled(stderr);
 
+    log_info("guest thread stopped: tid=%s%ld%s", terminal_thread_id_color(color), (long)exception->tid, terminal_color_reset(color));
+
     if (slot != NULL) {
         fprintf(stderr, "%s[STOP]%s program gracefully stopped due to unimplemented IAT entry ", terminal_label_color(color), terminal_color_reset(color));
         terminal_print_import(stderr, slot->api_name, slot->dll_name, color);
@@ -128,8 +133,10 @@ static void print_exception(const struct runtime_exception *exception)
         log_err("program stopped: %s", fault_cause(exception->signal_number, exception->signal_code));
     }
 
-    if (!exception->has_registers)
+    if (!exception->has_registers) {
+        log_warn("register snapshot unavailable for guest thread %ld", (long)exception->tid);
         return;
+    }
 
     const struct user_regs_struct *registers = &exception->registers;
 

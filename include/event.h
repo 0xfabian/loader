@@ -20,7 +20,8 @@ enum event_kind {
 };
 
 struct runtime_exception {
-    pid_t pid;
+    pid_t pid; /* Child process ID. */
+    pid_t tid; /* Guest thread ID whose ptrace stop produced this event. */
     int signal_number;
     int signal_code;
     bool has_registers;

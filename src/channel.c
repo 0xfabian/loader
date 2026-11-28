@@ -7,15 +7,26 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <inttypes.h>
+#include <limits.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 
 #include "channel.h"
+#include "log.h"
+#include "terminal.h"
 
 enum channel_source {
     CHANNEL_SOURCE_PIPE = 1,
     CHANNEL_SOURCE_SIGNAL,
+};
+
+struct channel_tracee {
+    pid_t tid;
+    bool awaiting_initial_stop;
+    bool exited;
 };
 
 static void close_fd(int *fd)
@@ -265,6 +276,8 @@ int channel_destroy(struct comm_channel *channel, struct tiny_err *err)
         return -1;
     }
 
+    free(channel->tracees);
+
     *channel = (struct comm_channel){
         .pipe_read_fd = -1,
         .pipe_write_fd = -1,
@@ -275,24 +288,113 @@ int channel_destroy(struct comm_channel *channel, struct tiny_err *err)
     return 0;
 }
 
-static pid_t wait_child(pid_t pid, int *status, int options)
+static struct channel_tracee *find_tracee(struct comm_channel *channel, pid_t tid)
 {
-    pid_t waited;
+    for (size_t index = 0; index < channel->tracee_count; ++index) {
+        if (channel->tracees[index].tid == tid)
+            return &channel->tracees[index];
+    }
 
-    do {
-        waited = waitpid(pid, status, options);
-    } while (waited < 0 && errno == EINTR);
-
-    return waited;
+    return NULL;
 }
 
-static void terminate_child(pid_t pid)
+static int add_tracee(struct comm_channel *channel, pid_t tid, bool awaiting_initial_stop, struct tiny_err *err)
 {
-    int status;
+    if (find_tracee(channel, tid) != NULL)
+        return 0;
 
-    if (kill(pid, SIGKILL) == 0) {
-        while (wait_child(pid, &status, 0) == pid && WIFSTOPPED(status))
-            (void)ptrace(PTRACE_CONT, pid, NULL, SIGKILL);
+    if (channel->tracee_count == channel->tracee_capacity) {
+        size_t next_capacity = channel->tracee_capacity == 0 ? 16 : channel->tracee_capacity * 2;
+
+        if (next_capacity < channel->tracee_capacity || next_capacity > SIZE_MAX / sizeof(*channel->tracees)) {
+            tiny_err_set(err, "ptrace tracee list is too large");
+            return -1;
+        }
+
+        struct channel_tracee *tracees = realloc(channel->tracees, next_capacity * sizeof(*tracees));
+
+        if (tracees == NULL) {
+            tiny_err_set(err, "cannot grow ptrace tracee list");
+            return -1;
+        }
+
+        channel->tracees = tracees;
+        channel->tracee_capacity = next_capacity;
+    }
+
+    channel->tracees[channel->tracee_count++] = (struct channel_tracee){
+        .tid = tid,
+        .awaiting_initial_stop = awaiting_initial_stop,
+    };
+
+    return 0;
+}
+
+static size_t active_tracee_count(const struct comm_channel *channel)
+{
+    size_t active = 0;
+
+    for (size_t index = 0; index < channel->tracee_count; ++index) {
+        if (!channel->tracees[index].exited)
+            ++active;
+    }
+
+    return active;
+}
+
+static bool is_fault_signal(int signal_number);
+
+static void log_additional_fault(pid_t tid, int status, size_t *reported)
+{
+    enum { MAX_REPORTED_SECONDARY_FAULTS = 8 };
+
+    if ((unsigned int)status >> 16 != 0 || !WIFSTOPPED(status) || !is_fault_signal(WSTOPSIG(status)))
+        return;
+
+    siginfo_t info;
+
+    if (ptrace(PTRACE_GETSIGINFO, tid, NULL, &info) < 0 || info.si_code <= 0)
+        return;
+
+    bool color = terminal_color_enabled(stderr);
+
+    if (*reported < MAX_REPORTED_SECONDARY_FAULTS) {
+        struct user_regs_struct registers;
+
+        if (ptrace(PTRACE_GETREGS, tid, NULL, &registers) == 0) {
+            log_warn("additional guest fault: tid=%s%ld%s signal=%d code=%d RIP=0x%016" PRIx64 " address=0x%016" PRIxPTR,
+                     terminal_thread_id_color(color), (long)tid, terminal_color_reset(color), info.si_signo, info.si_code,
+                     (uint64_t)registers.rip, (uintptr_t)info.si_addr);
+        } else {
+            log_warn("additional guest fault: tid=%s%ld%s signal=%d code=%d (registers unavailable)",
+                     terminal_thread_id_color(color), (long)tid, terminal_color_reset(color), info.si_signo, info.si_code);
+        }
+
+        ++*reported;
+    }
+}
+
+static void terminate_child(pid_t child_pid)
+{
+    size_t reported_secondary_faults = 0;
+
+    (void)kill(child_pid, SIGKILL);
+
+    for (;;) {
+        int status;
+        pid_t waited = waitpid(-1, &status, __WALL);
+
+        if (waited < 0) {
+            if (errno == EINTR)
+                continue;
+
+            return;
+        }
+
+        if (WIFSTOPPED(status)) {
+            log_additional_fault(waited, status, &reported_secondary_faults);
+            (void)ptrace(PTRACE_CONT, waited, NULL, SIGKILL);
+        }
     }
 }
 
@@ -301,25 +403,30 @@ static bool is_fault_signal(int signal_number)
     return signal_number == SIGSEGV || signal_number == SIGBUS || signal_number == SIGILL || signal_number == SIGFPE || signal_number == SIGTRAP;
 }
 
-static int capture_exception(pid_t pid, const siginfo_t *info, struct event *event, struct tiny_err *err)
+static int capture_exception(pid_t child_pid, pid_t tid, const siginfo_t *info, struct event *event, struct tiny_err *err)
 {
-    struct runtime_exception *exception = &event->data.exception;
+    struct runtime_exception *exception;
 
     *event = (struct event){.kind = EVENT_RUNTIME_EXCEPTION};
-
-    if (ptrace(PTRACE_GETREGS, pid, NULL, &exception->registers) < 0) {
-        tiny_err_set(err, "PTRACE_GETREGS: %s", strerror(errno));
-        return -1;
-    }
-
-    exception->pid = pid;
+    exception = &event->data.exception;
+    exception->pid = child_pid;
+    exception->tid = tid;
     exception->signal_number = info->si_signo;
     exception->signal_code = info->si_code;
-    exception->has_registers = true;
     exception->has_fault_address = info->si_code != SI_KERNEL;
 
     if (exception->has_fault_address)
         exception->fault_address = (uintptr_t)info->si_addr;
+
+    if (ptrace(PTRACE_GETREGS, tid, NULL, &exception->registers) < 0) {
+        if (errno == ESRCH)
+            return 0;
+
+        tiny_err_set(err, "PTRACE_GETREGS for tid %ld: %s", (long)tid, strerror(errno));
+        return -1;
+    }
+
+    exception->has_registers = true;
 
     /* Stack bytes add context, but a bad stack must not discard the registers. */
     for (size_t offset = 0; offset < sizeof(exception->stack_bytes); offset += sizeof(long)) {
@@ -329,7 +436,7 @@ static int capture_exception(pid_t pid, const siginfo_t *info, struct event *eve
             break;
 
         errno = 0;
-        long value = ptrace(PTRACE_PEEKDATA, pid, (void *)(address + offset), NULL);
+        long value = ptrace(PTRACE_PEEKDATA, tid, (void *)(address + offset), NULL);
 
         if (value == -1 && errno != 0)
             break;
@@ -360,10 +467,149 @@ static int finish_exit(pid_t pid, int status, struct event *event)
     } else {
         *event = (struct event){.kind = EVENT_RUNTIME_EXCEPTION};
         event->data.exception.pid = pid;
+        event->data.exception.tid = pid;
         event->data.exception.signal_number = WTERMSIG(status);
     }
 
     return 0;
+}
+
+/*
+ * SIGCHLD is a standard signal and may coalesce multiple ptrace state changes.
+ * Drain every currently waitable tracee status after each wakeup so no stopped
+ * thread is left behind waiting for a notification that was already consumed.
+ */
+static int drain_tracee_statuses(struct comm_channel *channel, pid_t child_pid, struct event *event, struct tiny_err *err)
+{
+    for (;;) {
+        int status;
+        pid_t tid = waitpid(-1, &status, WNOHANG | WUNTRACED | __WALL);
+
+        if (tid == 0)
+            return 0;
+
+        if (tid < 0) {
+            if (errno == EINTR)
+                continue;
+
+            if (errno == ECHILD) {
+                if (active_tracee_count(channel) == 0 && channel->child_status_valid)
+                    return finish_exit(child_pid, channel->child_status, event) == 0 ? 1 : -1;
+
+                tiny_err_set(err, "waitpid reported no tracees while %zu guest threads remain active", active_tracee_count(channel));
+                return -1;
+            }
+
+            tiny_err_set(err, "waitpid for traced guest threads: %s", strerror(errno));
+            return -1;
+        }
+
+        struct channel_tracee *tracee = find_tracee(channel, tid);
+
+        if (tracee == NULL && add_tracee(channel, tid, false, err) != 0)
+            return -1;
+
+        tracee = find_tracee(channel, tid);
+
+        if (WIFEXITED(status) || WIFSIGNALED(status)) {
+            tracee->exited = true;
+
+            if (tid == child_pid) {
+                channel->child_status = status;
+                channel->child_status_valid = true;
+            }
+
+            if (active_tracee_count(channel) == 0) {
+                int exit_status = channel->child_status_valid ? channel->child_status : status;
+                return finish_exit(child_pid, exit_status, event) == 0 ? 1 : -1;
+            }
+
+            continue;
+        }
+
+        if (!WIFSTOPPED(status))
+            continue;
+
+        int signal_number = WSTOPSIG(status);
+        unsigned int ptrace_event = (unsigned int)status >> 16;
+
+        if (!channel->child_started && tid == child_pid && signal_number == SIGSTOP) {
+            long options = PTRACE_O_EXITKILL | PTRACE_O_TRACECLONE;
+
+            if (ptrace(PTRACE_SETOPTIONS, tid, NULL, (void *)(uintptr_t)options) < 0) {
+                tiny_err_set(err, "PTRACE_SETOPTIONS for tid %ld: %s", (long)tid, strerror(errno));
+                return -1;
+            }
+
+            channel->child_started = true;
+
+            if (ptrace(PTRACE_CONT, tid, NULL, NULL) < 0) {
+                tiny_err_set(err, "PTRACE_CONT for initial thread %ld: %s", (long)tid, strerror(errno));
+                return -1;
+            }
+
+            continue;
+        }
+
+        if (ptrace_event == PTRACE_EVENT_CLONE) {
+            unsigned long new_tid;
+
+            if (ptrace(PTRACE_GETEVENTMSG, tid, NULL, &new_tid) < 0) {
+                tiny_err_set(err, "PTRACE_GETEVENTMSG for clone from tid %ld: %s", (long)tid, strerror(errno));
+                return -1;
+            }
+
+            if (new_tid == 0 || new_tid > INT_MAX) {
+                tiny_err_set(err, "clone event returned an invalid guest thread ID");
+                return -1;
+            }
+
+            if (add_tracee(channel, (pid_t)new_tid, true, err) != 0)
+                return -1;
+
+            if (ptrace(PTRACE_CONT, tid, NULL, NULL) < 0) {
+                tiny_err_set(err, "PTRACE_CONT after clone event for tid %ld: %s", (long)tid, strerror(errno));
+                return -1;
+            }
+
+            continue;
+        }
+
+        if (tracee->awaiting_initial_stop && signal_number == SIGSTOP) {
+            tracee->awaiting_initial_stop = false;
+
+            if (ptrace(PTRACE_CONT, tid, NULL, NULL) < 0) {
+                tiny_err_set(err, "PTRACE_CONT for new thread %ld: %s", (long)tid, strerror(errno));
+                return -1;
+            }
+
+            continue;
+        }
+
+        siginfo_t signal_info;
+
+        if (ptrace(PTRACE_GETSIGINFO, tid, NULL, &signal_info) < 0) {
+            if (errno == EINVAL) {
+                tiny_err_set(err, "tracee tid %ld entered an unsupported group stop (signal %d)", (long)tid, signal_number);
+            } else {
+                tiny_err_set(err, "cannot inspect stop for tid %ld signal %d: %s", (long)tid, signal_number, strerror(errno));
+            }
+
+            return -1;
+        }
+
+        if (is_fault_signal(signal_number) && signal_info.si_code > 0) {
+            int result = capture_exception(child_pid, tid, &signal_info, event, err);
+
+            terminate_child(child_pid);
+            return result == 0 ? 1 : -1;
+        }
+
+        if (ptrace(PTRACE_CONT, tid, NULL, (void *)(intptr_t)signal_number) < 0) {
+            tiny_err_set(err, "PTRACE_CONT for tid %ld: %s", (long)tid, strerror(errno));
+            return -1;
+        }
+    }
 }
 
 int channel_recv(struct comm_channel *channel, pid_t child_pid, struct event *event, struct tiny_err *err)
@@ -373,7 +619,9 @@ int channel_recv(struct comm_channel *channel, pid_t child_pid, struct event *ev
         return -1;
     }
 
-    int deliver_signal = 0;
+    if (add_tracee(channel, child_pid, false, err) != 0)
+        return -1;
+
     for (;;) {
         if (wait_for_activity(channel, err) != 0)
             break;
@@ -392,62 +640,13 @@ int channel_recv(struct comm_channel *channel, pid_t child_pid, struct event *ev
             }
         }
 
-        int status;
-        pid_t waited = wait_child(child_pid, &status, WNOHANG | WUNTRACED);
+        int result = drain_tracee_statuses(channel, child_pid, event, err);
 
-        if (waited < 0) {
-            int wait_error = errno;
+        if (result > 0)
+            return 0;
 
-            tiny_err_set(err, "waitpid: %s", strerror(wait_error));
-
-            if (wait_error != ECHILD)
-                terminate_child(child_pid);
-
-            return -1;
-        }
-
-        if (waited == 0)
-            continue;
-
-        if (WIFEXITED(status) || WIFSIGNALED(status))
-            return finish_exit(child_pid, status, event);
-
-        int signal_number = WSTOPSIG(status);
-
-        if (!channel->child_started && signal_number == SIGSTOP) {
-            if (ptrace(PTRACE_SETOPTIONS, child_pid, NULL, PTRACE_O_EXITKILL) < 0) {
-                tiny_err_set(err, "PTRACE_SETOPTIONS: %s", strerror(errno));
-                break;
-            }
-
-            channel->child_started = true;
-            deliver_signal = 0;
-        } else {
-            siginfo_t signal_info;
-
-            if (ptrace(PTRACE_GETSIGINFO, child_pid, NULL, &signal_info) < 0) {
-                if (errno == EINVAL)
-                    tiny_err_set(err, "child entered an unsupported group stop (signal %d)", signal_number);
-                else
-                    tiny_err_set(err, "cannot inspect stop for signal %d: %s", signal_number, strerror(errno));
-
-                break;
-            }
-
-            if (is_fault_signal(signal_number) && signal_info.si_code > 0) {
-                int result = capture_exception(child_pid, &signal_info, event, err);
-
-                terminate_child(child_pid);
-                return result;
-            }
-
-            deliver_signal = signal_number;
-        }
-
-        if (ptrace(PTRACE_CONT, child_pid, NULL, deliver_signal) < 0) {
-            tiny_err_set(err, "PTRACE_CONT: %s", strerror(errno));
+        if (result < 0)
             break;
-        }
     }
 
     terminate_child(child_pid);
