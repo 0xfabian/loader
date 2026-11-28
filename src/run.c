@@ -1,14 +1,17 @@
 #define _GNU_SOURCE
 
-#include <sys/syscall.h>
-#include <sys/ptrace.h>
-#include <sys/mman.h>
 #include <asm/prctl.h>
+#include <errno.h>
 #include <inttypes.h>
+#include <pthread.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mman.h>
+#include <sys/syscall.h>
+#include <sys/ptrace.h>
 #include <unistd.h>
-#include <errno.h>
+#include <time.h>
 
 #include "pe_abi.h"
 #include "image.h"
@@ -21,36 +24,396 @@
 #include "channel.h"
 #include "disasm.h"
 
+enum {
+    PE_TLS_DIRECTORY_SIZE = 40,
+    PE_TLS_CALLBACK_PROCESS_ATTACH = 1,
+    PE_TLS_MAX_INDEX = 65535,
+    PE_TLS_MAX_CALLBACKS = 4096,
+    PE_TLS_EXPANSION_SLOT_COUNT = 1024,
+    GUEST_TEB_TLS_VECTOR_OFFSET = 0x58,
+};
+
+struct pe_tls_directory64 {
+    uint64_t start_raw_data_va;
+    uint64_t end_raw_data_va;
+    uint64_t address_of_index_va;
+    uint64_t address_of_callbacks_va;
+    uint32_t size_of_zero_fill;
+    uint32_t characteristics;
+};
+
+struct guest_nt_tib {
+    void *exception_list;
+    void *stack_base;
+    void *stack_limit;
+    void *subsystem_tib;
+    void *fiber_data;
+    void *arbitrary_user_pointer;
+    struct guest_nt_tib *self;
+};
+
+struct guest_client_id {
+    void *unique_process;
+    void *unique_thread;
+};
+
+struct guest_peb {
+    uint8_t reserved_00[0x10];
+    void *image_base_address;
+    uint8_t reserved_18[0x1000 - 0x18];
+};
+
+struct guest_teb {
+    struct guest_nt_tib nt_tib;
+    void *environment_pointer;
+    struct guest_client_id client_id;
+    void *active_rpc_handle;
+    void **thread_local_storage_pointer;
+    struct guest_peb *process_environment_block;
+    uint32_t last_error_value;
+    uint32_t count_of_owned_critical_sections;
+    void *csr_client_thread;
+    void *win32_thread_info;
+    uint32_t user32_reserved[26];
+    uint32_t user_reserved[5];
+    void *wow32_reserved;
+    uint32_t current_locale;
+    uint32_t fp_software_status_register;
+    uint8_t reserved_110[0x1480 - 0x110];
+    void *tls_slots[64];
+    uint8_t reserved_1680[8];
+    void *reserved_1688[26];
+    void *reserved_for_ole;
+    void *reserved_1760[4];
+    void **tls_expansion_slots;
+};
+
+struct guest_tls_state {
+    void **vector;
+    void *data;
+    size_t data_size;
+    uint32_t index;
+    uint32_t callbacks_rva;
+};
+
+typedef void(PE_MS_ABI *guest_tls_callback_fn)(void *image_base, uint32_t reason, void *reserved);
+
+_Static_assert(sizeof(struct guest_nt_tib) == 0x38, "x64 NT_TIB layout must match Windows GS offsets");
+_Static_assert(offsetof(struct guest_teb, client_id) == 0x40, "x64 TEB client ID offset must match Windows");
+_Static_assert(offsetof(struct guest_teb, thread_local_storage_pointer) == GUEST_TEB_TLS_VECTOR_OFFSET, "x64 TEB TLS vector offset must match GS:[0x58]");
+_Static_assert(offsetof(struct guest_teb, process_environment_block) == 0x60, "x64 TEB PEB offset must match Windows");
+_Static_assert(offsetof(struct guest_teb, tls_slots) == 0x1480, "x64 TEB TLS slots offset must match Windows");
+_Static_assert(offsetof(struct guest_teb, tls_expansion_slots) == 0x1780, "x64 TEB TLS expansion offset must match Windows");
+_Static_assert(offsetof(struct guest_peb, image_base_address) == 0x10, "x64 PEB image base offset must match Windows");
+
+static bool image_va_to_rva(const struct pe_image_info *info, uint64_t va, size_t length, uint32_t *rva)
+{
+    if (info == NULL || rva == NULL || va < info->image_base)
+        return false;
+
+    uint64_t offset = va - info->image_base;
+
+    if (offset > info->image_size || length > info->image_size - offset || offset > UINT32_MAX)
+        return false;
+
+    *rva = (uint32_t)offset;
+
+    return true;
+}
+
+static void guest_tls_destroy(struct guest_tls_state *tls)
+{
+    if (tls == NULL)
+        return;
+
+    free(tls->vector);
+    free(tls->data);
+    *tls = (struct guest_tls_state){0};
+}
+
+static int guest_tls_initialize(const struct pe_file *pe, struct pe_mapped_image *image, struct guest_tls_state *tls, struct tiny_err *err)
+{
+    struct pe_directory tls_entry = pe_file_directory(pe, PE_DIRECTORY_TLS);
+
+    if (tls_entry.rva == 0 && tls_entry.size == 0)
+        return 0;
+
+    if (tls_entry.rva == 0 || tls_entry.size < PE_TLS_DIRECTORY_SIZE) {
+        tiny_err_set(err, "PE TLS directory is truncated or has no RVA");
+        return -1;
+    }
+
+    struct pe_tls_directory64 *directory = pe_image_rva_ptr(image, tls_entry.rva, PE_TLS_DIRECTORY_SIZE);
+
+    if (directory == NULL) {
+        tiny_err_set(err, "PE TLS directory lies outside the mapped image");
+        return -1;
+    }
+
+    const struct pe_image_info *info = pe_file_info(pe);
+    uint32_t index_rva;
+
+    if (directory->address_of_index_va == 0 || !image_va_to_rva(info, directory->address_of_index_va, sizeof(uint32_t), &index_rva)) {
+        tiny_err_set(err, "PE TLS index location is outside the mapped image");
+        return -1;
+    }
+
+    uint32_t tls_index;
+    const void *index_source = pe_image_rva_ptr(image, index_rva, sizeof(tls_index));
+
+    if (index_source == NULL) {
+        tiny_err_set(err, "PE TLS index location cannot be read");
+        return -1;
+    }
+
+    memcpy(&tls_index, index_source, sizeof(tls_index));
+
+    if (tls_index > PE_TLS_MAX_INDEX) {
+        tiny_err_set(err, "PE TLS index %u exceeds the loader's supported limit", tls_index);
+        return -1;
+    }
+
+    size_t raw_data_size = 0;
+    uint32_t raw_data_rva = 0;
+
+    if (directory->start_raw_data_va != 0 || directory->end_raw_data_va != 0) {
+        if (directory->start_raw_data_va == 0 || directory->end_raw_data_va < directory->start_raw_data_va) {
+            tiny_err_set(err, "PE TLS template has an invalid start/end VA range");
+            return -1;
+        }
+
+        uint64_t raw_data_size_64 = directory->end_raw_data_va - directory->start_raw_data_va;
+
+        if (raw_data_size_64 > SIZE_MAX || !image_va_to_rva(info, directory->start_raw_data_va, (size_t)raw_data_size_64, &raw_data_rva)) {
+            tiny_err_set(err, "PE TLS template range lies outside the mapped image");
+            return -1;
+        }
+
+        raw_data_size = (size_t)raw_data_size_64;
+    }
+
+    if (raw_data_size > SIZE_MAX - directory->size_of_zero_fill) {
+        tiny_err_set(err, "PE TLS template size overflows host size_t");
+        return -1;
+    }
+
+    size_t data_size = raw_data_size + directory->size_of_zero_fill;
+    uint32_t alignment_code = (directory->characteristics >> 20) & 0x0f;
+
+    if (alignment_code > 14) {
+        tiny_err_set(err, "PE TLS template alignment code %u is unsupported", alignment_code);
+        return -1;
+    }
+
+    size_t alignment = alignment_code == 0 ? 16 : (size_t)1 << (alignment_code - 1);
+
+    if (alignment < sizeof(void *))
+        alignment = sizeof(void *);
+
+    size_t allocation_size = data_size == 0 ? alignment : data_size;
+
+    if (posix_memalign(&tls->data, alignment, allocation_size) != 0) {
+        tls->data = NULL;
+        tiny_err_set(err, "cannot allocate aligned PE TLS data block");
+        return -1;
+    }
+
+    memset(tls->data, 0, allocation_size);
+
+    if (raw_data_size != 0) {
+        const void *raw_data = pe_image_rva_ptr(image, raw_data_rva, raw_data_size);
+
+        if (raw_data == NULL) {
+            tiny_err_set(err, "PE TLS template bytes lie outside the mapped image");
+            goto fail;
+        }
+
+        memcpy(tls->data, raw_data, raw_data_size);
+    }
+
+    size_t tls_vector_count = (size_t)tls_index + 1;
+
+    if (tls_vector_count > SIZE_MAX / sizeof(*tls->vector)) {
+        tiny_err_set(err, "PE TLS vector allocation size overflows host size_t");
+        goto fail;
+    }
+
+    tls->vector = calloc(tls_vector_count, sizeof(*tls->vector));
+
+    if (tls->vector == NULL) {
+        tiny_err_set(err, "cannot allocate PE TLS vector");
+        goto fail;
+    }
+
+    tls->index = tls_index;
+    tls->data_size = data_size;
+    tls->vector[tls_index] = tls->data;
+
+    if (pe_image_write(image, index_rva, &tls_index, sizeof(tls_index), err) != 0)
+        goto fail;
+
+    if (directory->address_of_callbacks_va != 0 && !image_va_to_rva(info, directory->address_of_callbacks_va, sizeof(uint64_t), &tls->callbacks_rva)) {
+        tiny_err_set(err, "PE TLS callback array lies outside the mapped image");
+        goto fail;
+    }
+
+    return 0;
+
+fail:
+    guest_tls_destroy(tls);
+
+    return -1;
+}
+
+static int guest_tls_call_process_attach_callbacks(const struct pe_file *pe, struct pe_mapped_image *image, const struct guest_tls_state *tls, struct tiny_err *err)
+{
+    if (tls->callbacks_rva == 0)
+        return 0;
+
+    size_t image_size = pe_image_size(image);
+    size_t callback_count_limit = (image_size - tls->callbacks_rva) / sizeof(uint64_t);
+
+    if (callback_count_limit > PE_TLS_MAX_CALLBACKS)
+        callback_count_limit = PE_TLS_MAX_CALLBACKS;
+
+    const struct pe_image_info *info = pe_file_info(pe);
+
+    for (size_t index = 0; index < callback_count_limit; ++index) {
+        size_t callback_rva_offset = (size_t)tls->callbacks_rva + index * sizeof(uint64_t);
+        const uint64_t *callback_value = pe_image_rva_ptr(image, (uint32_t)callback_rva_offset, sizeof(*callback_value));
+
+        if (callback_value == NULL) {
+            tiny_err_set(err, "PE TLS callback array is truncated");
+            return -1;
+        }
+
+        uint64_t callback_va;
+        memcpy(&callback_va, callback_value, sizeof(callback_va));
+
+        if (callback_va == 0)
+            return 0;
+
+        uint32_t callback_rva;
+
+        if (!image_va_to_rva(info, callback_va, 1, &callback_rva)) {
+            tiny_err_set(err, "PE TLS callback VA 0x%" PRIx64 " lies outside the image", callback_va);
+            return -1;
+        }
+
+        guest_tls_callback_fn callback = (guest_tls_callback_fn)(uintptr_t)(info->image_base + callback_rva);
+        callback((void *)(uintptr_t)info->image_base, PE_TLS_CALLBACK_PROCESS_ATTACH, NULL);
+    }
+
+    tiny_err_set(err, "PE TLS callback array has no terminator within %u entries", PE_TLS_MAX_CALLBACKS);
+
+    return -1;
+}
+
+static int guest_teb_initialize(struct guest_teb *teb, struct guest_peb *peb, void **tls_expansion_slots, const struct pe_image_info *info, const struct guest_tls_state *tls, struct tiny_err *err)
+{
+    pthread_attr_t attributes;
+    int pthread_error = pthread_getattr_np(pthread_self(), &attributes);
+
+    if (pthread_error != 0) {
+        tiny_err_set(err, "cannot query child thread attributes: %s", strerror(pthread_error));
+        return -1;
+    }
+
+    void *stack_address = NULL;
+    size_t stack_size = 0;
+    pthread_error = pthread_attr_getstack(&attributes, &stack_address, &stack_size);
+    int destroy_error = pthread_attr_destroy(&attributes);
+
+    if (pthread_error != 0) {
+        tiny_err_set(err, "cannot query child stack range: %s", strerror(pthread_error));
+        return -1;
+    }
+
+    if (destroy_error != 0) {
+        tiny_err_set(err, "cannot release child thread attributes: %s", strerror(destroy_error));
+        return -1;
+    }
+
+    if (stack_address == NULL || stack_size == 0 || (uintptr_t)stack_address > UINTPTR_MAX - stack_size) {
+        tiny_err_set(err, "child thread stack range is invalid");
+        return -1;
+    }
+
+    teb->nt_tib.stack_limit = stack_address;
+    teb->nt_tib.stack_base = (void *)((uintptr_t)stack_address + stack_size);
+    teb->nt_tib.self = &teb->nt_tib;
+    teb->client_id.unique_process = (void *)(uintptr_t)getpid();
+    teb->client_id.unique_thread = (void *)(uintptr_t)syscall(SYS_gettid);
+    teb->thread_local_storage_pointer = tls->vector;
+    teb->process_environment_block = peb;
+    teb->last_error_value = 0;
+    teb->current_locale = 0x0409;
+    teb->tls_expansion_slots = tls_expansion_slots;
+    peb->image_base_address = (void *)(uintptr_t)info->image_base;
+
+    return 0;
+}
+
 static int enter_pe(const struct pe_file *pe, struct pe_mapped_image *image, size_t page_size, int channel_fd, struct tiny_err *err)
 {
     const struct pe_image_info *info = pe_file_info(pe);
-    void *teb_page = MAP_FAILED;
+    struct guest_tls_state tls = {0};
+    void *guest_environment = MAP_FAILED;
+    size_t guest_environment_size = 0;
+    void **tls_expansion_slots = NULL;
     unsigned long previous_gs = 0;
     bool gs_changed = false;
 
     if (pe_image_enable_execution(image, err) != 0)
         return -1;
 
-    teb_page = mmap(NULL, page_size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (guest_tls_initialize(pe, image, &tls, err) != 0)
+        goto fail;
 
-    if (teb_page == MAP_FAILED) {
-        tiny_err_set(err, "cannot allocate initial zeroed TEB page: %s", strerror(errno));
+    uint64_t teb_mapping_size = align_up_u64(sizeof(struct guest_teb), page_size);
+    uint64_t peb_mapping_size = align_up_u64(sizeof(struct guest_peb), page_size);
+
+    if (teb_mapping_size > SIZE_MAX - peb_mapping_size) {
+        tiny_err_set(err, "guest TEB and PEB mapping size overflows host size_t");
         goto fail;
     }
+
+    guest_environment_size = (size_t)(teb_mapping_size + peb_mapping_size);
+    guest_environment = mmap(NULL, guest_environment_size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+
+    if (guest_environment == MAP_FAILED) {
+        tiny_err_set(err, "cannot allocate guest TEB and PEB: %s", strerror(errno));
+        goto fail;
+    }
+
+    struct guest_teb *teb = guest_environment;
+    struct guest_peb *peb = (struct guest_peb *)((uint8_t *)guest_environment + teb_mapping_size);
+    tls_expansion_slots = calloc(PE_TLS_EXPANSION_SLOT_COUNT, sizeof(*tls_expansion_slots));
+
+    if (tls_expansion_slots == NULL) {
+        tiny_err_set(err, "cannot allocate guest TLS expansion slots");
+        goto fail;
+    }
+
+    if (guest_teb_initialize(teb, peb, tls_expansion_slots, info, &tls, err) != 0)
+        goto fail;
 
     if (syscall(SYS_arch_prctl, ARCH_GET_GS, &previous_gs) != 0) {
         tiny_err_set(err, "cannot read current GS base: %s", strerror(errno));
         goto fail;
     }
 
-    if (syscall(SYS_arch_prctl, ARCH_SET_GS, teb_page) != 0) {
-        tiny_err_set(err, "cannot install initial TEB page as GS: %s", strerror(errno));
+    if (syscall(SYS_arch_prctl, ARCH_SET_GS, teb) != 0) {
+        tiny_err_set(err, "cannot install guest TEB as GS base: %s", strerror(errno));
         goto fail;
     }
 
     gs_changed = true;
 
-    /* TODO: Populate real TEB fields and invoke PE TLS callbacks before entry. */
+    if (guest_tls_call_process_attach_callbacks(pe, image, &tls, err) != 0)
+        goto fail;
+
+    /* TODO: Populate PEB loader lists and process parameters for APIs that read them. */
     struct timespec entry_time;
 
     if (clock_gettime(CLOCK_MONOTONIC, &entry_time) != 0) {
@@ -72,7 +435,9 @@ static int enter_pe(const struct pe_file *pe, struct pe_mapped_image *image, siz
     }
 
     gs_changed = false;
-    (void)munmap(teb_page, page_size);
+    (void)munmap(guest_environment, guest_environment_size);
+    free(tls_expansion_slots);
+    guest_tls_destroy(&tls);
 
     return 0;
 
@@ -80,8 +445,11 @@ fail:
     if (gs_changed)
         (void)syscall(SYS_arch_prctl, ARCH_SET_GS, previous_gs);
 
-    if (teb_page != MAP_FAILED)
-        (void)munmap(teb_page, page_size);
+    if (guest_environment != MAP_FAILED)
+        (void)munmap(guest_environment, guest_environment_size);
+
+    free(tls_expansion_slots);
+    guest_tls_destroy(&tls);
 
     return -1;
 }

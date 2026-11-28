@@ -67,13 +67,18 @@ shows the DLL/API and slot RVA.
 The parent `main` coordinates PE parsing, IAT inventory, patch loading and
 matching, then either prints coverage or calls `run_pe`. This function prepares
 the PE mappings and IAT targets, creates the communication channel, and forks
-the child. The child applies PE section permissions, prepares the current GS/TEB
-placeholder, and calls the PE entry point. The parent waits on the channel for
-a setup error, runtime exception, or process exit. The channel combines the
-child's diagnostic pipe with SIGCHLD notifications and captures registers at a
-fault. `run_pe` records any missing IAT call before cleanup. The CLI prints
-the event and, with `--stats`, prints the collected counts. The current
-Linux GS/TEB setup is incomplete, and PE TLS callbacks are not yet invoked.
+the child. Before the entry point, the child applies PE section permissions,
+copies the PE's static TLS template into a zero-filled, correctly aligned block,
+sets the TLS index and vector, and invokes any PE TLS callbacks with
+`DLL_PROCESS_ATTACH`. It also installs a GS-based TEB with the self pointer,
+stack bounds, process/thread IDs, TLS vector, and a minimal PEB containing the
+image base. The parent waits on the channel for a setup error, runtime exception,
+or process exit. The channel combines the child's diagnostic pipe with SIGCHLD
+notifications and captures registers at a fault. `run_pe` records any missing
+IAT call before cleanup. The CLI prints the event and, with `--stats`, prints
+the collected counts. The TEB and PEB currently provide the startup fields
+observed so far; loader lists, process parameters, and dynamic TLS allocation
+are not implemented yet.
 
 ## Writing an IAT patch module
 

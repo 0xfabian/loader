@@ -1,7 +1,7 @@
 CC ?= cc
 CPPFLAGS += -Iinclude -D_FILE_OFFSET_BITS=64
 CFLAGS ?= -O2 -g
-CFLAGS += -std=c11 -Wall -Wextra -Wpedantic -Wformat=2 -Wshadow -Wstrict-prototypes
+CFLAGS += -std=c11 -Wall -Wextra -Wpedantic -Wformat=2 -Wshadow -Wstrict-prototypes -pthread
 LDFLAGS ?=
 
 TARGET := loader
@@ -15,7 +15,7 @@ PROGRAM := $(TARGET)
 all: $(PROGRAM)
 
 $(PROGRAM): $(OBJECTS)
-	$(CC) $(LDFLAGS) -o $@ $(OBJECTS) -ldl
+	$(CC) $(LDFLAGS) -o $@ $(OBJECTS) -ldl -pthread
 
 $(BUILD_DIR)/%.o: %.c include/*.h
 	@mkdir -p $(dir $@)
