@@ -263,7 +263,7 @@ static bool print_objdump_context(const char *path, uint64_t begin_va, uint64_t 
             continue;
 
         if (!context_found && !target_is_call_return && instruction.address == target_va) {
-            fputs("\n  Disassembly (Intel syntax):\n", stderr);
+            fputs("\n\n  Disassembly:\n", stderr);
             print_ring(ring, ring_count, ring_next, false, color);
             print_instruction(&instruction, true, color);
             context_found = true;
@@ -275,7 +275,7 @@ static bool print_objdump_context(const char *path, uint64_t begin_va, uint64_t 
             const struct disassembly_line *call_instruction = &ring[last_index];
 
             if (instruction_is_call(call_instruction->text)) {
-                fputs("\n  Call site (Intel syntax):\n", stderr);
+                fputs("\n\n  Disassembly:\n", stderr);
                 print_ring(ring, ring_count, ring_next, true, color);
                 print_instruction(call_instruction, true, color);
                 context_found = true;

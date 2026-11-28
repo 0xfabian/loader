@@ -67,6 +67,16 @@ static void print_selector_pair(const char *first_name, uint64_t first_value, co
     fprintf(stderr, "  %s%-8s%s %s0x%04" PRIx64 "%s                %s%-8s%s %s0x%04" PRIx64 "%s\n", terminal_register_name_color(color), first_name, terminal_color_reset(color), terminal_register_value_color(color), first_value, terminal_color_reset(color), terminal_register_name_color(color), second_name, terminal_color_reset(color), terminal_register_value_color(color), second_value, terminal_color_reset(color));
 }
 
+static void print_address_pair(const char *first_name, uintptr_t first_value, const char *second_name, uintptr_t second_value, bool color)
+{
+    fprintf(stderr, "  %s%-12s%s %s0x%016" PRIxPTR "%s    %s%-12s%s %s0x%016" PRIxPTR "%s\n", terminal_register_name_color(color), first_name, terminal_color_reset(color), terminal_register_value_color(color), first_value, terminal_color_reset(color), terminal_register_name_color(color), second_name, terminal_color_reset(color), terminal_register_value_color(color), second_value, terminal_color_reset(color));
+}
+
+static void print_address_value(const char *name, uintptr_t value, bool color)
+{
+    fprintf(stderr, "  %s%-12s%s %s0x%016" PRIxPTR "%s\n", terminal_register_name_color(color), name, terminal_color_reset(color), terminal_register_value_color(color), value, terminal_color_reset(color));
+}
+
 static void print_exception(const struct runtime_exception *exception)
 {
     const struct iat_slot *slot = exception->missing_slot;
@@ -85,11 +95,15 @@ static void print_exception(const struct runtime_exception *exception)
 
     const struct user_regs_struct *registers = &exception->registers;
 
-    if (slot == NULL && exception->has_fault_address)
-        fprintf(stderr, "  %sfault address%s  %s0x%016" PRIxPTR "%s\n", terminal_label_color(color), terminal_color_reset(color), terminal_value_color(color), exception->fault_address, terminal_color_reset(color));
+    bool show_fault_address = slot == NULL && exception->has_fault_address;
+    bool show_stack_address = slot == NULL && exception->has_return_address;
 
-    if (slot == NULL && exception->has_return_address)
-        fprintf(stderr, "  %sstack[0] candidate%s  %s0x%016" PRIxPTR "%s\n", terminal_label_color(color), terminal_color_reset(color), terminal_value_color(color), exception->return_address, terminal_color_reset(color));
+    if (show_fault_address && show_stack_address)
+        print_address_pair("FAULT_ADDR", exception->fault_address, "STACK[0]", exception->return_address, color);
+    else if (show_fault_address)
+        print_address_value("FAULT_ADDR", exception->fault_address, color);
+    else if (show_stack_address)
+        print_address_value("STACK[0]", exception->return_address, color);
 
     fputc('\n', stderr);
     print_register_pair("RAX", registers->rax, "RBX", registers->rbx, color);
