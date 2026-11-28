@@ -4,7 +4,7 @@ CFLAGS ?= -O2 -g
 CFLAGS += -std=c11 -Wall -Wextra -Wpedantic -Wformat=2 -Wshadow -Wstrict-prototypes -pthread
 LDFLAGS ?=
 LDFLAGS += -Wl,--export-dynamic-symbol=log_err -Wl,--export-dynamic-symbol=log_warn -Wl,--export-dynamic-symbol=log_info -Wl,--export-dynamic-symbol=log_dbg -Wl,--export-dynamic-symbol=terminal_color_enabled -Wl,--export-dynamic-symbol=terminal_api_color -Wl,--export-dynamic-symbol=terminal_dll_color -Wl,--export-dynamic-symbol=terminal_color_reset -Wl,--export-dynamic-symbol=terminal_thread_id_color -Wl,--export-dynamic-symbol=terminal_address_color -Wl,--export-dynamic-symbol=terminal_parameter_color
-LDFLAGS += -Wl,--export-dynamic-symbol=host_guest_export
+LDFLAGS += -Wl,--export-dynamic-symbol=host_guest_export -Wl,--export-dynamic-symbol=host_guest_rva
 LDFLAGS += -Wl,--export-dynamic-symbol=host_main_thread_invoke
 LDFLAGS += -Wl,--export-dynamic-symbol=host_main_thread_is_current
 LDFLAGS += -Wl,--export-dynamic-symbol=host_main_thread_register

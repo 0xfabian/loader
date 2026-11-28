@@ -2,6 +2,7 @@
 #define __LOADER_HOST_H__
 
 #include <stddef.h>
+#include <stdint.h>
 #include <stdbool.h>
 
 /**
@@ -13,6 +14,9 @@
  * @return Guest address valid during guest execution, or NULL if unavailable.
  */
 void *host_guest_export(const char *name, size_t size);
+
+/** @brief Borrow a checked guest-image address at an RVA. */
+void *host_guest_rva(uint32_t rva, size_t size);
 
 /* Host callbacks use the native System V ABI. */
 typedef void (*host_callback_fn)(void *userdata);

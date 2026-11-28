@@ -503,6 +503,14 @@ void *host_guest_export(const char *name, size_t size)
     return value;
 }
 
+void *host_guest_rva(uint32_t rva, size_t size)
+{
+    pthread_mutex_lock(&export_lock);
+    void *value = active_image == NULL ? NULL : pe_image_rva_ptr(active_image, rva, size);
+    pthread_mutex_unlock(&export_lock);
+    return value;
+}
+
 static void set_export_image(const struct pe_file *pe, struct pe_mapped_image *image)
 {
     pthread_mutex_lock(&export_lock);
