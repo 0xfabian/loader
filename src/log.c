@@ -50,6 +50,6 @@ void log_dbg(const char *format, ...)
     va_list args;
 
     va_start(args, format);
-    log_vwrite("DEBUG", "\033[1;30m", format, args);
+    log_vwrite("DEBUG", "\033[1;33m", format, args);
     va_end(args);
 }
