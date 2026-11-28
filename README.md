@@ -24,7 +24,6 @@ current working directory. Use `--patch-dir=DIR` to select another directory.
 ./loader ../game_scarlett_master.exe --coverage
 ./loader ../game_scarlett_master.exe --coverage --verbose
 ./loader ../game_scarlett_master.exe --stats
-./loader ../game_scarlett_master.exe --stats --verbose
 ./loader ../game_scarlett_master.exe --patch-dir=/path/to/modules
 ./loader --help
 ```
@@ -35,9 +34,9 @@ current working directory. Use `--patch-dir=DIR` to select another directory.
   before allocating shared run counters or executable stubs.
 - `--coverage --verbose` lists each import and its implementation level. Long
   API names are shortened to fit the terminal width.
-- `--stats` reports elapsed time and per-slot calls observed before execution
-  stopped. `--stats --verbose` also lists zero-call slots and implementation
-  levels.
+- `--stats` reports elapsed time and only per-slot calls observed before
+  execution stopped.
+- `--verbose` applies only to coverage reports.
 - `--color=auto|always|never` controls terminal colors; `auto` is the default.
 
 ## IAT and patch model

@@ -131,7 +131,7 @@ void iat_destroy(struct iat *iat);
  *
  * @param iat IAT with patch exports matched.
  * @param color Enable ANSI status colors when true.
- * @param verbose Include each API, patch source, and slot RVA/VA.
+ * @param verbose Include each API and its implementation level.
  * @param err Optional output diagnostic, populated on failure.
  *
  * @return Zero on success; nonzero if input is invalid or stdout fails.
@@ -143,11 +143,10 @@ int iat_print_coverage(const struct iat *iat, bool color, bool verbose, struct t
  *
  * @param iat Initialized IAT after a run attempt. Slots start at zero even if setup fails.
  * @param color Enable ANSI status colors when true.
- * @param verbose Include slots with zero calls and patch provenance.
  * @param err Optional output diagnostic, populated on failure.
  *
  * @return Zero on success; nonzero if input is invalid or stdout fails.
  */
-int iat_print_stats(const struct iat *iat, bool color, bool verbose, struct tiny_err *err);
+int iat_print_stats(const struct iat *iat, bool color, struct tiny_err *err);
 
 #endif /* __LOADER_IAT_H__ */

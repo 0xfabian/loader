@@ -86,8 +86,8 @@ int cli_options_parse(int argc, char **argv, struct cli_options *options, struct
         return -1;
     }
 
-    if (options->verbose && !options->show_coverage && !options->show_stats) {
-        tiny_err_set(err, "--verbose requires --coverage or --stats");
+    if (options->verbose && !options->show_coverage) {
+        tiny_err_set(err, "--verbose requires --coverage");
         return -1;
     }
 
@@ -112,7 +112,7 @@ void cli_options_print_usage(FILE *stream)
           "\n"
           "Options:\n"
           "  --coverage        Show patched and total API counts instead of running.\n"
-          "  --verbose         List each API and its patch level in coverage or stats.\n"
+          "  --verbose         List each API and its patch level in coverage.\n"
           "  --stats           Show elapsed time and per-import call counts after a run.\n"
           "  --patch-dir=DIR   Search DIR recursively for patch modules (default ../patches).\n"
           "  --color=MODE      MODE is auto, always, or never.\n"

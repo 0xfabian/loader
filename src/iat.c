@@ -306,18 +306,6 @@ static uint64_t slot_call_count(const struct iat_slot *slot)
     return atomic_load_explicit(&slot->num_calls, memory_order_relaxed);
 }
 
-static uint64_t count_dll_calls(const struct iat *iat, const char *dll_name)
-{
-    uint64_t calls = 0;
-
-    for (size_t i = 0; i < iat->slot_count; ++i) {
-        if (strcasecmp(iat->slots[i].dll_name, dll_name) == 0)
-            calls += slot_call_count(&iat->slots[i]);
-    }
-
-    return calls;
-}
-
 static int iat_slots_make_shared(struct iat *iat, struct tiny_err *err)
 {
     if (iat->slots_shared)
@@ -806,7 +794,7 @@ int iat_print_coverage(const struct iat *iat, bool color, bool verbose, struct t
     return 0;
 }
 
-int iat_print_stats(const struct iat *iat, bool color, bool verbose, struct tiny_err *err)
+int iat_print_stats(const struct iat *iat, bool color, struct tiny_err *err)
 {
     if (iat == NULL || (iat->slot_count != 0 && iat->slots == NULL)) {
         tiny_err_set(err, "initialized IAT is required for call statistics");
@@ -816,7 +804,6 @@ int iat_print_stats(const struct iat *iat, bool color, bool verbose, struct tiny
     putchar('\n');
     puts("Functions called:");
 
-    size_t import_name_width = max_import_name_width(iat, true);
     size_t global_call_width = max_call_count_width(iat, NULL, true);
 
     if (iat->slot_count == 0) {
@@ -830,7 +817,7 @@ int iat_print_stats(const struct iat *iat, bool color, bool verbose, struct tiny
         return 0;
     }
 
-    if (!verbose && global_call_width == 0) {
+    if (global_call_width == 0) {
         puts("(no API calls observed)");
 
         if (ferror(stdout) != 0) {
@@ -841,64 +828,24 @@ int iat_print_stats(const struct iat *iat, bool color, bool verbose, struct tiny
         return 0;
     }
 
+    size_t import_name_width = max_import_name_width(iat, true);
     size_t columns = terminal_columns(stdout);
+    size_t name_limit = columns > global_call_width + 8 ? columns - global_call_width - 8 : 1;
 
-    if (!verbose) {
-        size_t name_limit = columns > global_call_width + 8 ? columns - global_call_width - 8 : 1;
-
-        if (import_name_width > name_limit)
-            import_name_width = name_limit;
-    }
+    if (import_name_width > name_limit)
+        import_name_width = name_limit;
 
     for (size_t i = 0; i < iat->slot_count; ++i) {
-        if (dll_seen_before(iat, i))
+        const struct iat_slot *slot = &iat->slots[i];
+        uint64_t calls = slot_call_count(slot);
+
+        if (calls == 0)
             continue;
 
-        const char *dll_name = iat->slots[i].dll_name;
-        uint64_t dll_calls = count_dll_calls(iat, dll_name);
-
-        if (dll_calls == 0 && !verbose)
-            continue;
-
-        if (verbose) {
-            terminal_print_dll(stdout, dll_name, color);
-            putchar(':');
-            putchar('\n');
-        }
-
-        size_t api_name_width = max_api_name_width(iat, dll_name, !verbose);
-        size_t status_name_width = max_status_name_width(iat, dll_name);
-        size_t call_width = max_call_count_width(iat, dll_name, !verbose);
-
-        if (verbose) {
-            size_t fixed_width = 12 + status_name_width + call_width;
-            size_t api_limit = columns > fixed_width ? columns - fixed_width : 1;
-
-            if (api_name_width > api_limit)
-                api_name_width = api_limit;
-        }
-
-        for (size_t j = 0; j < iat->slot_count; ++j) {
-            const struct iat_slot *slot = &iat->slots[j];
-            uint64_t calls = slot_call_count(slot);
-
-            if (strcasecmp(slot->dll_name, dll_name) != 0 || (calls == 0 && !verbose))
-                continue;
-
-            if (verbose) {
-                putchar(' ');
-                print_api_column(slot_api_name(slot), api_name_width, color);
-                printf("%s%s%s", slot_status_color(color, slot), slot_status_name(slot), terminal_color_reset(color));
-                print_padding(status_name_width - strlen(slot_status_name(slot)) + 2);
-                print_padding(call_width - decimal_width_u64(calls));
-                printf("%" PRIu64 " call%s\n", calls, calls == 1 ? "" : "s");
-            } else {
-                putchar(' ');
-                print_import_column(slot, import_name_width, color);
-                print_padding(global_call_width - decimal_width_u64(calls));
-                printf("%" PRIu64 " call%s\n", calls, calls == 1 ? "" : "s");
-            }
-        }
+        putchar(' ');
+        print_import_column(slot, import_name_width, color);
+        print_padding(global_call_width - decimal_width_u64(calls));
+        printf("%" PRIu64 " call%s\n", calls, calls == 1 ? "" : "s");
     }
 
     if (ferror(stdout) != 0) {

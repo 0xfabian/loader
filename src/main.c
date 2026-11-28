@@ -67,7 +67,7 @@ int main(int argc, char **argv)
         if (result != 0) {
             log_err("run_pe: %s", tiny_err_get(&err));
         } else if (options.show_stats) {
-            result = iat_print_stats(&iat, options.use_color, options.verbose, &err);
+            result = iat_print_stats(&iat, options.use_color, &err);
 
             if (result != 0)
                 log_err("iat_print_stats: %s", tiny_err_get(&err));

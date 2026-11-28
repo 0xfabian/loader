@@ -64,7 +64,7 @@ static void print_register_pair(const char *first_name, uint64_t first_value, co
 
 static void print_selector_pair(const char *first_name, uint64_t first_value, const char *second_name, uint64_t second_value, bool color)
 {
-    fprintf(stderr, "  %s%-8s%s %s0x%04" PRIx64 "%s    %s%-8s%s %s0x%04" PRIx64 "%s\n", terminal_register_name_color(color), first_name, terminal_color_reset(color), terminal_register_value_color(color), first_value, terminal_color_reset(color), terminal_register_name_color(color), second_name, terminal_color_reset(color), terminal_register_value_color(color), second_value, terminal_color_reset(color));
+    fprintf(stderr, "  %s%-8s%s %s0x%04" PRIx64 "%s                %s%-8s%s %s0x%04" PRIx64 "%s\n", terminal_register_name_color(color), first_name, terminal_color_reset(color), terminal_register_value_color(color), first_value, terminal_color_reset(color), terminal_register_name_color(color), second_name, terminal_color_reset(color), terminal_register_value_color(color), second_value, terminal_color_reset(color));
 }
 
 static void print_exception(const struct runtime_exception *exception)
@@ -92,21 +92,21 @@ static void print_exception(const struct runtime_exception *exception)
         fprintf(stderr, "  %sstack[0] candidate%s  %s0x%016" PRIxPTR "%s\n", terminal_label_color(color), terminal_color_reset(color), terminal_value_color(color), exception->return_address, terminal_color_reset(color));
 
     fputc('\n', stderr);
-    print_register_pair("rax", registers->rax, "rbx", registers->rbx, color);
-    print_register_pair("rcx", registers->rcx, "rdx", registers->rdx, color);
-    print_register_pair("rsi", registers->rsi, "rdi", registers->rdi, color);
-    print_register_pair("rbp", registers->rbp, "rsp", registers->rsp, color);
-    print_register_pair("r8", registers->r8, "r9", registers->r9, color);
-    print_register_pair("r10", registers->r10, "r11", registers->r11, color);
-    print_register_pair("r12", registers->r12, "r13", registers->r13, color);
-    print_register_pair("r14", registers->r14, "r15", registers->r15, color);
+    print_register_pair("RAX", registers->rax, "RBX", registers->rbx, color);
+    print_register_pair("RCX", registers->rcx, "RDX", registers->rdx, color);
+    print_register_pair("RSI", registers->rsi, "RDI", registers->rdi, color);
+    print_register_pair("RBP", registers->rbp, "RSP", registers->rsp, color);
+    print_register_pair("R8", registers->r8, "R9", registers->r9, color);
+    print_register_pair("R10", registers->r10, "R11", registers->r11, color);
+    print_register_pair("R12", registers->r12, "R13", registers->r13, color);
+    print_register_pair("R14", registers->r14, "R15", registers->r15, color);
 
     fputc('\n', stderr);
-    print_register_pair("rip", registers->rip, "eflags", registers->eflags, color);
-    print_selector_pair("cs", registers->cs, "ss", registers->ss, color);
-    print_selector_pair("ds", registers->ds, "es", registers->es, color);
-    print_selector_pair("fs", registers->fs, "gs", registers->gs, color);
-    print_register_pair("fs_base", registers->fs_base, "gs_base", registers->gs_base, color);
+    print_register_pair("RIP", registers->rip, "RFLAGS", registers->eflags, color);
+    print_selector_pair("CS", registers->cs, "SS", registers->ss, color);
+    print_selector_pair("DS", registers->ds, "ES", registers->es, color);
+    print_selector_pair("FS", registers->fs, "GS", registers->gs, color);
+    print_register_pair("FS_BASE", registers->fs_base, "GS_BASE", registers->gs_base, color);
 }
 
 void event_print(const struct event *event)

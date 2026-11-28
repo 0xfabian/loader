@@ -62,7 +62,7 @@ error paths, and header contracts by hand before finishing a change.
   `log_err`, `log_warn`, `log_info`, or `log_dbg` on stderr. Use the shared
   terminal helpers for colored output: API names are cyan, `@` stays plain,
   and DLL names are blue. Implementation levels use the same status colors in
-  coverage and verbose stats. Respect the CLI's global color setting.
+  coverage reports. Respect the CLI's global color setting.
 
 ## Comments
 
@@ -103,10 +103,9 @@ stubs. `--coverage` lists patched/total counts per DLL; `--coverage --verbose`
 adds imports and lowercase implementation levels, shortening long API names to
 fit the terminal. Normal execution installs
 counted stubs and sentinels, starts a child, and reports the first exit or
-captured exception. `--stats` prints called slots; `--stats --verbose` also
-lists zero-call slots and lowercase implementation levels. `--patch-dir=DIR`
-overrides the recursive module search path `../patches/`, relative to the
-loader's working directory.
+captured exception. `--stats` prints only called slots. `--verbose` applies to
+coverage reports only. `--patch-dir=DIR` overrides the recursive module search
+path `../patches/`, relative to the loader's working directory.
 
 **IAT model.** `struct iat_patch_export` records one DLL/API replacement, its
 `PE_MS_ABI` target, and implementation level. `struct iat_patch_registry`
