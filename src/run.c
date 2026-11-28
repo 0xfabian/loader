@@ -454,13 +454,17 @@ fail:
     return -1;
 }
 
-static _Noreturn void start_child(struct comm_channel *channel, const struct pe_file *pe, struct pe_mapped_image *image, size_t page_size)
+static _Noreturn void start_child(struct comm_channel *channel, const struct pe_file *pe, struct pe_mapped_image *image, size_t page_size, const struct pe_run_options *options)
 {
     struct tiny_err err = {0};
 
     channel_child_setup(channel);
 
-    if (sigprocmask(SIG_SETMASK, &channel->original_mask, NULL) != 0)
+    if (setenv("PE_LOADER_ARGV0", options->argv0, 1) != 0)
+        tiny_err_set(&err, "set PE argv[0]: %s", strerror(errno));
+    else if (setenv("PE_LOADER_ARGS", options->arguments, 1) != 0)
+        tiny_err_set(&err, "set PE command-line arguments: %s", strerror(errno));
+    else if (sigprocmask(SIG_SETMASK, &channel->original_mask, NULL) != 0)
         tiny_err_set(&err, "restore child signal mask: %s", strerror(errno));
     else if (ptrace(PTRACE_TRACEME, 0, NULL, NULL) < 0)
         tiny_err_set(&err, "PTRACE_TRACEME: %s", strerror(errno));
@@ -524,7 +528,7 @@ static void print_elapsed(const struct timespec *entry_time)
         log_info("program ran for %jd h %jd min", (intmax_t)elapsed_seconds / 3600, (intmax_t)elapsed_seconds / 60 % 60);
 }
 
-int run_pe(const struct pe_file *pe, struct iat *iat, struct tiny_err *err)
+int run_pe(const struct pe_file *pe, struct iat *iat, const struct pe_run_options *options, struct tiny_err *err)
 {
     struct pe_mapped_image *image = NULL;
     long host_page_size = sysconf(_SC_PAGESIZE);
@@ -532,8 +536,8 @@ int run_pe(const struct pe_file *pe, struct iat *iat, struct tiny_err *err)
     struct event event = {0};
     int result = -1;
 
-    if (pe == NULL || iat == NULL) {
-        tiny_err_set(err, "parsed PE and IAT are required");
+    if (pe == NULL || iat == NULL || options == NULL || options->argv0 == NULL || options->arguments == NULL) {
+        tiny_err_set(err, "parsed PE, IAT, and process arguments are required");
         return -1;
     }
 
@@ -557,7 +561,7 @@ int run_pe(const struct pe_file *pe, struct iat *iat, struct tiny_err *err)
     pid_t child_pid = fork();
 
     if (child_pid == 0)
-        start_child(&channel, pe, image, page_size);
+        start_child(&channel, pe, image, page_size, options);
 
     if (child_pid < 0) {
         tiny_err_set(err, "fork: %s", strerror(errno));

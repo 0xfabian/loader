@@ -38,6 +38,21 @@ int cli_options_parse(int argc, char **argv, struct cli_options *options, struct
             continue;
         }
 
+        if (strcmp(argument, "--args") == 0) {
+            if (index + 1 >= argc) {
+                tiny_err_set(err, "--args requires a command-line string");
+                return -1;
+            }
+
+            options->program_arguments = argv[++index];
+            continue;
+        }
+
+        if (strncmp(argument, "--args=", 7) == 0) {
+            options->program_arguments = argument + 7;
+            continue;
+        }
+
         if (strncmp(argument, "--color=", 8) == 0) {
             const char *value = argument + 8;
 
@@ -114,6 +129,7 @@ void cli_options_print_usage(FILE *stream)
           "  --coverage        Show patched and total API counts instead of running.\n"
           "  --verbose         List each API and its patch level in coverage.\n"
           "  --stats           Show elapsed time and per-import call counts after a run.\n"
+          "  --args STRING     Pass STRING as the PE command-line arguments after argv[0].\n"
           "  --patch-dir=DIR   Search DIR recursively for patch modules (default ../patches).\n"
           "  --color=MODE      MODE is auto, always, or never.\n"
           "  --help            Show this message.\n",

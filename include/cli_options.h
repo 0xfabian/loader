@@ -21,6 +21,7 @@ struct cli_options {
     enum cli_color_mode color_mode;
     bool use_color;
     const char *input_path;
+    const char *program_arguments;
     const char *patch_directory;
     bool show_coverage;
     bool verbose;

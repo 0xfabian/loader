@@ -24,6 +24,7 @@ current working directory. Use `--patch-dir=DIR` to select another directory.
 ./loader ../game_scarlett_master.exe --coverage
 ./loader ../game_scarlett_master.exe --coverage --verbose
 ./loader ../game_scarlett_master.exe --stats
+./loader ../game_scarlett_master.exe --args "skipIIS -windowed"
 ./loader ../game_scarlett_master.exe --patch-dir=/path/to/modules
 ./loader --help
 ```
@@ -36,6 +37,8 @@ current working directory. Use `--patch-dir=DIR` to select another directory.
   API names are shortened to fit the terminal width.
 - `--stats` reports elapsed time and only per-slot calls observed before
   execution stopped.
+- `--args STRING` passes a raw Windows-style argument string to the PE CRT;
+  the input path becomes `argv[0]`.
 - `--verbose` applies only to coverage reports.
 - `--color=auto|always|never` controls terminal colors; `auto` is the default.
 
@@ -79,6 +82,11 @@ IAT call before cleanup. The CLI prints the event and, with `--stats`, prints
 the collected counts. The TEB and PEB currently provide the startup fields
 observed so far; loader lists, process parameters, and dynamic TLS allocation
 are not implemented yet.
+
+The loader currently maps only the selected PE and explicit patch modules. It
+does not automatically load neighboring DLLs from the game directory; those
+would add their own import and initialization requirements and can be handled
+as a separate compatibility layer later.
 
 ## Writing an IAT patch module
 

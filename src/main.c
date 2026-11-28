@@ -62,7 +62,12 @@ int main(int argc, char **argv)
         if (result != 0)
             log_err("iat_print_coverage: %s", tiny_err_get(&err));
     } else {
-        result = run_pe(pe, &iat, &err);
+        struct pe_run_options run_options = {
+            .argv0 = options.input_path,
+            .arguments = options.program_arguments == NULL ? "" : options.program_arguments,
+        };
+
+        result = run_pe(pe, &iat, &run_options, &err);
 
         if (result != 0) {
             log_err("run_pe: %s", tiny_err_get(&err));
