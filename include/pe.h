@@ -172,6 +172,17 @@ int pe_file_section(const struct pe_file *pe, size_t index, struct pe_section *o
 struct pe_directory pe_file_directory(const struct pe_file *pe, size_t index);
 
 /**
+ * @brief Find a named export whose complete value lies within a mapped PE range.
+ *
+ * @param pe Parsed PE image.
+ * @param name Case-sensitive, NUL-terminated export name.
+ * @param size Required span in bytes.
+ *
+ * @return Direct export RVA, or zero for a missing, forwarded or invalid export.
+ */
+uint32_t pe_file_export_rva(const struct pe_file *pe, const char *name, size_t size);
+
+/**
  * @brief Return the number of normal and delay-loaded import symbols.
  *
  * @param pe Parsed object; NULL is accepted.

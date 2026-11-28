@@ -87,10 +87,15 @@ error paths, and header contracts by hand before finishing a change.
 - Run `make format` and `make format-check` after editing loader C code. In
   `loader/`, `make` builds `./loader` and places objects in `build/`.
 - Patch implementations are separate modules in the sibling `../patches/`
-  directory. That directory has its own Makefile: running `make` there builds
-  one `.so` beside each patch source. Patch sources include the public API
+  directory. Sources live in `../patches/src/`; its Makefile builds one `.so`
+  in `../patches/` for each source. Patch sources include the public API
   from `loader/include/iat_patch.h`; keep their implementation code outside
   this loader project.
+- Patch modules may include `<log.h>` and use `log_err`, `log_warn`, `log_info`,
+  and `log_dbg` for consistent terminal-aware messages. `<terminal.h>` exposes
+  shared color helpers for selected message fields. The loader exports these
+  logger and color helpers for dynamically loaded modules; use them instead of
+  hard-coded ANSI sequences so `--color` stays consistent.
 - `make clean` in `loader/` removes the loader and its `build/` directory.
   `make clean` in `../patches/` removes the generated patch libraries.
 

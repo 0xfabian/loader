@@ -4,9 +4,13 @@ CFLAGS ?= -O2 -g
 CFLAGS += -std=c11 -Wall -Wextra -Wpedantic -Wformat=2 -Wshadow -Wstrict-prototypes -pthread
 LDFLAGS ?=
 LDFLAGS += -Wl,--export-dynamic-symbol=log_err -Wl,--export-dynamic-symbol=log_warn -Wl,--export-dynamic-symbol=log_info -Wl,--export-dynamic-symbol=log_dbg -Wl,--export-dynamic-symbol=terminal_color_enabled -Wl,--export-dynamic-symbol=terminal_api_color -Wl,--export-dynamic-symbol=terminal_dll_color -Wl,--export-dynamic-symbol=terminal_color_reset -Wl,--export-dynamic-symbol=terminal_thread_id_color -Wl,--export-dynamic-symbol=terminal_address_color -Wl,--export-dynamic-symbol=terminal_parameter_color
+LDFLAGS += -Wl,--export-dynamic-symbol=host_guest_export
+LDFLAGS += -Wl,--export-dynamic-symbol=host_main_thread_invoke
+LDFLAGS += -Wl,--export-dynamic-symbol=host_main_thread_is_current
+LDFLAGS += -Wl,--export-dynamic-symbol=host_main_thread_register
 
 TARGET := loader
-SOURCES := src/main.c src/cli_options.c src/run.c src/iat.c src/iat_patch_registry.c src/image.c src/pe.c src/tiny_err.c src/misc.c src/log.c src/terminal.c src/channel.c src/event.c src/disasm.c
+SOURCES := src/main.c src/cli_options.c src/run.c src/iat.c src/iat_patch_registry.c src/image.c src/pe.c src/tiny_err.c src/misc.c src/log.c src/terminal.c src/channel.c src/event.c src/disasm.c src/host.c
 BUILD_DIR := build
 OBJECTS := $(patsubst %.c,$(BUILD_DIR)/%.o,$(SOURCES))
 PROGRAM := $(TARGET)

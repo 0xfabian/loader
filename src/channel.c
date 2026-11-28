@@ -17,6 +17,7 @@
 #include "channel.h"
 #include "log.h"
 #include "terminal.h"
+#include "com_fault.h"
 
 enum channel_source {
     CHANNEL_SOURCE_PIPE = 1,
@@ -506,10 +507,18 @@ static int drain_tracee_statuses(struct comm_channel *channel, pid_t child_pid, 
 
         struct channel_tracee *tracee = find_tracee(channel, tid);
 
-        if (tracee == NULL && add_tracee(channel, tid, false, err) != 0)
-            return -1;
+        if (tracee == NULL) {
+            /*
+            * The initial stop of an automatically attached thread may
+            * be observed before its parent's PTRACE_EVENT_CLONE.
+            */
+            bool awaiting_initial_stop = tid != child_pid;
 
-        tracee = find_tracee(channel, tid);
+            if (add_tracee(channel, tid, awaiting_initial_stop, err) != 0)
+                return -1;
+
+            tracee = find_tracee(channel, tid);
+        }
 
         if (WIFEXITED(status) || WIFSIGNALED(status)) {
             tracee->exited = true;
@@ -532,6 +541,8 @@ static int drain_tracee_statuses(struct comm_channel *channel, pid_t child_pid, 
 
         int signal_number = WSTOPSIG(status);
         unsigned int ptrace_event = (unsigned int)status >> 16;
+
+        log_dbg("ptrace stop: tid=%ld signal=%d event=%u awaiting=%d", (long)tid, signal_number, ptrace_event, tracee->awaiting_initial_stop);
 
         if (!channel->child_started && tid == child_pid && signal_number == SIGSTOP) {
             long options = PTRACE_O_EXITKILL | PTRACE_O_TRACECLONE;
@@ -564,8 +575,14 @@ static int drain_tracee_statuses(struct comm_channel *channel, pid_t child_pid, 
                 return -1;
             }
 
-            if (add_tracee(channel, (pid_t)new_tid, true, err) != 0)
-                return -1;
+            /*
+            * The new thread may already be registered and its initial
+            * stop may already have been consumed.
+            */
+            if (find_tracee(channel, (pid_t)new_tid) == NULL) {
+                if (add_tracee(channel, (pid_t)new_tid, true, err) != 0)
+                    return -1;
+            }
 
             if (ptrace(PTRACE_CONT, tid, NULL, NULL) < 0) {
                 tiny_err_set(err, "PTRACE_CONT after clone event for tid %ld: %s", (long)tid, strerror(errno));
@@ -600,6 +617,9 @@ static int drain_tracee_statuses(struct comm_channel *channel, pid_t child_pid, 
 
         if (is_fault_signal(signal_number) && signal_info.si_code > 0) {
             int result = capture_exception(child_pid, tid, &signal_info, event, err);
+
+            if (result == 0)
+                report_com_fault(child_pid, event);
 
             terminate_child(child_pid);
             return result == 0 ? 1 : -1;

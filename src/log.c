@@ -1,21 +1,48 @@
 #include <stdarg.h>
 #include <stdbool.h>
 #include <stdio.h>
+#include <unistd.h>
+#include <errno.h>
 
 #include "terminal.h"
 #include "log.h"
 
-static void log_vwrite(const char *label, const char *color, const char *format, va_list args)
+static void log_vwrite(const char *label, const char *color,
+                       const char *format, va_list args)
 {
+    int saved_errno = errno;
+    char buffer[4096];
     bool use_color = terminal_color_enabled(stderr);
 
-    if (use_color)
-        fprintf(stderr, "%s[%s]\033[0m ", color, label);
-    else
-        fprintf(stderr, "[%s] ", label);
+    int prefix = use_color
+        ? snprintf(buffer, sizeof(buffer), "%s[%s]\033[0m ", color, label)
+        : snprintf(buffer, sizeof(buffer), "[%s] ", label);
 
-    vfprintf(stderr, format, args);
-    fputc('\n', stderr);
+    if (prefix < 0 || (size_t)prefix >= sizeof(buffer) - 1)
+        goto out;
+
+    int length = vsnprintf(buffer + prefix,
+                           sizeof(buffer) - prefix - 1,
+                           format, args);
+
+    if (length < 0)
+        goto out;
+
+    size_t total = (size_t)prefix + (size_t)length;
+
+    if (total > sizeof(buffer) - 2)
+        total = sizeof(buffer) - 2;
+
+    buffer[total++] = '\n';
+
+    ssize_t result;
+
+    do {
+        result = write(STDERR_FILENO, buffer, total);
+    } while (result < 0 && errno == EINTR);
+
+out:
+    errno = saved_errno;
 }
 
 void log_err(const char *format, ...)

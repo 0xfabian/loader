@@ -91,11 +91,12 @@ as a separate compatibility layer later.
 ## Writing an IAT patch module
 
 Patch source lives outside this project in `../patches/`. Its Makefile builds
-one shared object beside each `.c` file. Include the public API as a system
-header. Every function called from the PE must use `PE_MS_ABI` and the real
-Windows API signature; ordinary Linux helper functions can use the host ABI.
+one shared object in `../patches/` for each source in `../patches/src/`.
+Include the public API as a system header. Every function called from the PE
+must use `PE_MS_ABI` and the real Windows API signature; ordinary Linux helper
+functions can use the host ABI.
 
-For example, `../patches/sysinfo.c` implements and exports
+For example, `../patches/src/sysinfo.c` implements and exports
 `GetSystemTimeAsFileTime`:
 
 ```c

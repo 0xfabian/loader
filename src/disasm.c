@@ -3,6 +3,7 @@
 #include <ctype.h>
 #include <errno.h>
 #include <inttypes.h>
+#include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -14,7 +15,7 @@
 
 enum {
     RUNTIME_FUNCTION_SIZE = 12,
-    CONTEXT_INSTRUCTIONS = 5,
+    CONTEXT_INSTRUCTIONS = 20,
 };
 
 struct disassembly_line {
@@ -328,6 +329,10 @@ void disasm_print_exception_context(const struct pe_file *pe, const struct runti
         target_va = exception->return_address;
     } else {
         target_va = exception->registers.rip;
+
+        /* x86 reports RIP just after INT3; point the marker at the trap byte. */
+        if (exception->signal_number == SIGTRAP && (exception->signal_code == TRAP_BRKPT || exception->signal_code == SI_KERNEL) && target_va != 0)
+            --target_va;
     }
 
     uint64_t lookup_va = callsite ? target_va - 1 : target_va;
@@ -335,7 +340,23 @@ void disasm_print_exception_context(const struct pe_file *pe, const struct runti
     uint32_t end_rva;
 
     if (!find_runtime_function(pe, lookup_va, &begin_rva, &end_rva)) {
-        log_warn("no .pdata function range for instruction context at 0x%" PRIx64, lookup_va);
+        const struct pe_image_info *info = pe_file_info(pe);
+
+        if (info == NULL || lookup_va < info->image_base || lookup_va - info->image_base >= info->image_size) {
+            log_warn("no .pdata function range for instruction context at 0x%" PRIx64, lookup_va);
+            return;
+        }
+
+        log_warn("no .pdata function range for instruction context at 0x%" PRIx64 "; showing nearby instructions", lookup_va);
+
+        uint64_t image_end = info->image_base + info->image_size;
+        uint64_t begin_va = lookup_va > info->image_base + 64 ? lookup_va - 64 : info->image_base;
+        uint64_t end_va = lookup_va <= UINT64_MAX - 64 ? lookup_va + 64 : UINT64_MAX;
+
+        if (end_va > image_end)
+            end_va = image_end;
+
+        (void)print_objdump_context(pe_file_path(pe), begin_va, end_va, target_va, callsite);
         return;
     }
 

@@ -23,6 +23,7 @@
 #include "event.h"
 #include "channel.h"
 #include "disasm.h"
+#include "host_internal.h"
 
 enum {
     PE_TLS_DIRECTORY_SIZE = 40,
@@ -426,7 +427,7 @@ static int enter_pe(const struct pe_file *pe,
         goto fail;
     }
 
-    if (channel_send_entry_started(channel_fd, &entry_time) != 0) {
+    if (channel_fd >= 0 && channel_send_entry_started(channel_fd, &entry_time) != 0) {
         tiny_err_set(err, "cannot send PE-entry timestamp to parent: %s", strerror(errno));
         goto fail;
     }
@@ -461,6 +462,91 @@ fail:
     return -1;
 }
 
+struct guest_entry_context {
+    const struct pe_file *pe;
+    struct pe_mapped_image *image;
+    size_t page_size;
+    int channel_fd;
+    int32_t *entry_status;
+    struct tiny_err *err;
+    int result;
+    bool completed;
+};
+
+static void guest_entry_start(void *userdata)
+{
+    struct guest_entry_context *context = userdata;
+
+    context->result = enter_pe(
+        context->pe,
+        context->image,
+        context->page_size,
+        context->channel_fd,
+        context->entry_status,
+        context->err
+    );
+
+    context->completed = true;
+}
+
+static pthread_mutex_t export_lock = PTHREAD_MUTEX_INITIALIZER;
+static const struct pe_file *active_pe;
+static struct pe_mapped_image *active_image;
+
+void *host_guest_export(const char *name, size_t size)
+{
+    pthread_mutex_lock(&export_lock);
+    uint32_t rva = pe_file_export_rva(active_pe, name, size);
+    void *value = rva == 0 ? NULL : pe_image_rva_ptr(active_image, rva, size);
+
+    pthread_mutex_unlock(&export_lock);
+    return value;
+}
+
+static void set_export_image(const struct pe_file *pe, struct pe_mapped_image *image)
+{
+    pthread_mutex_lock(&export_lock);
+    active_pe = pe;
+    active_image = image;
+    pthread_mutex_unlock(&export_lock);
+}
+
+static int enter_pe_hosted(const struct pe_file *pe,
+                           struct pe_mapped_image *image,
+                           size_t page_size,
+                           int channel_fd,
+                           int32_t *entry_status,
+                           struct tiny_err *err)
+{
+    struct guest_entry_context context = {
+        .pe = pe,
+        .image = image,
+        .page_size = page_size,
+        .channel_fd = channel_fd,
+        .entry_status = entry_status,
+        .err = err,
+        .result = -1,
+    };
+
+    set_export_image(pe, image);
+
+    int error = host_run(guest_entry_start, &context);
+
+    set_export_image(NULL, NULL);
+
+    if (error != 0) {
+        tiny_err_set(err, "host_run: %s", strerror(error));
+        return -1;
+    }
+
+    if (!context.completed) {
+        tiny_err_set(err, "guest entry thread exited prematurely");
+        return -1;
+    }
+
+    return context.result;
+}
+
 static _Noreturn void start_child(struct comm_channel *channel, const struct pe_file *pe, struct pe_mapped_image *image, size_t page_size, const struct pe_run_options *options)
 {
     struct tiny_err err = {0};
@@ -478,7 +564,7 @@ static _Noreturn void start_child(struct comm_channel *channel, const struct pe_
         tiny_err_set(&err, "PTRACE_TRACEME: %s", strerror(errno));
     else if (raise(SIGSTOP) != 0)
         tiny_err_set(&err, "initial stop: %s", strerror(errno));
-    else if (enter_pe(pe, image, page_size, channel->pipe_write_fd, &entry_status, &err) == 0)
+    else if (enter_pe_hosted(pe, image, page_size, channel->pipe_write_fd, &entry_status, &err) == 0)
         _exit((unsigned char)entry_status);
 
     _exit(channel_send_error(channel->pipe_write_fd, tiny_err_get(&err)) == 0 ? EXIT_FAILURE : 125);
@@ -562,6 +648,26 @@ int run_pe(const struct pe_file *pe, struct iat *iat, const struct pe_run_option
     /* The parent installs all IAT mappings before the child inherits the image. */
     if (iat_install_run_targets(iat, image, err) != 0)
         goto release_image;
+
+    if (getenv("PE_LOADER_GDB") != NULL) {
+        int32_t entry_status = 0;
+
+        if (setenv("PE_LOADER_ARGV0", options->argv0, 1) != 0 || setenv("PE_LOADER_ARGS", options->arguments, 1) != 0) {
+            tiny_err_set(err, "set guest environment: %s", strerror(errno));
+            goto release_image;
+        }
+
+        result = enter_pe_hosted(
+            pe,
+            image,
+            page_size,
+            -1,
+            &entry_status,
+            err
+        );
+
+        goto release_image;
+    }
 
     if (channel_create(&channel, err) != 0)
         goto release_image;

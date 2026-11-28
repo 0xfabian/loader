@@ -231,6 +231,47 @@ static bool read_rva(const struct pe_file *pe, uint32_t rva, size_t size, const 
     return true;
 }
 
+uint32_t pe_file_export_rva(const struct pe_file *pe, const char *name, size_t size)
+{
+    struct pe_directory dir = pe_file_directory(pe, 0);
+    const uint8_t *header, *functions, *names, *ordinals;
+
+    if (name == NULL || size == 0 || dir.rva == 0 || dir.size < 40 || !read_rva(pe, dir.rva, 40, &header, NULL))
+        return 0;
+
+    size_t function_count = rd32(header + 20);
+    size_t name_count = rd32(header + 24);
+    size_t name_size = strlen(name) + 1;
+
+    if (!read_rva(pe, rd32(header + 28), function_count * 4, &functions, NULL) ||
+        !read_rva(pe, rd32(header + 32), name_count * 4, &names, NULL) ||
+        !read_rva(pe, rd32(header + 36), name_count * 2, &ordinals, NULL))
+        return 0;
+
+    for (size_t i = 0; i < name_count; ++i) {
+        const uint8_t *candidate;
+
+        if (!read_rva(pe, rd32(names + i * 4), name_size, &candidate, NULL) || memcmp(candidate, name, name_size) != 0)
+            continue;
+
+        uint16_t index = rd16(ordinals + i * 2);
+
+        if (index >= function_count)
+            return 0;
+
+        uint32_t rva = rd32(functions + index * 4);
+        struct pe_rva_view view;
+
+        /* An address inside the export directory names a forwarded export. */
+        if (rva == 0 || (rva >= dir.rva && rva - dir.rva < dir.size))
+            return 0;
+
+        return pe_file_rva_view(pe, rva, size, &view, NULL) == 0 ? rva : 0;
+    }
+
+    return 0;
+}
+
 static char *string_at_rva(const struct pe_file *pe, uint32_t rva, struct tiny_err *err)
 {
     struct pe_rva_view view;
