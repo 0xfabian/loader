@@ -2,6 +2,7 @@
 #define __LOADER_EVENT_H__
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <sys/types.h>
 #include <sys/user.h>
@@ -27,6 +28,8 @@ struct runtime_exception {
     uintptr_t fault_address;
     bool has_return_address;
     uintptr_t return_address;
+    uint8_t stack_bytes[64];
+    size_t stack_bytes_count;
     struct user_regs_struct registers;
     const struct iat_slot *missing_slot;
 };

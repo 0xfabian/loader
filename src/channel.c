@@ -321,13 +321,31 @@ static int capture_exception(pid_t pid, const siginfo_t *info, struct event *eve
     if (exception->has_fault_address)
         exception->fault_address = (uintptr_t)info->si_addr;
 
-    /* A stopped instruction can have an invalid stack. Keep its registers even then. */
-    errno = 0;
-    long value = ptrace(PTRACE_PEEKDATA, pid, (void *)(uintptr_t)exception->registers.rsp, NULL);
+    /* Stack bytes add context, but a bad stack must not discard the registers. */
+    for (size_t offset = 0; offset < sizeof(exception->stack_bytes); offset += sizeof(long)) {
+        uintptr_t address = (uintptr_t)exception->registers.rsp;
 
-    if (value != -1 || errno == 0) {
-        exception->has_return_address = true;
-        exception->return_address = (uintptr_t)value;
+        if (address > UINTPTR_MAX - offset)
+            break;
+
+        errno = 0;
+        long value = ptrace(PTRACE_PEEKDATA, pid, (void *)(address + offset), NULL);
+
+        if (value == -1 && errno != 0)
+            break;
+
+        size_t bytes_to_copy = sizeof(value);
+
+        if (bytes_to_copy > sizeof(exception->stack_bytes) - offset)
+            bytes_to_copy = sizeof(exception->stack_bytes) - offset;
+
+        memcpy(exception->stack_bytes + offset, &value, bytes_to_copy);
+        exception->stack_bytes_count += bytes_to_copy;
+
+        if (offset == 0) {
+            exception->has_return_address = true;
+            exception->return_address = (uintptr_t)(unsigned long)value;
+        }
     }
 
     return 0;
