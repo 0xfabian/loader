@@ -63,6 +63,15 @@ const char *terminal_color_reset(bool enabled);
 const char *terminal_label_color(bool enabled);
 
 /**
+ * @brief Return the standard red color for a faulting instruction line.
+ *
+ * @param enabled Enable ANSI color when true.
+ *
+ * @return ANSI color sequence, or an empty string when disabled.
+ */
+const char *terminal_fault_color(bool enabled);
+
+/**
  * @brief Return the color for register names.
  *
  * @param enabled Whether terminal colors should be emitted.

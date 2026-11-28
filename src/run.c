@@ -19,6 +19,7 @@
 #include "run.h"
 #include "event.h"
 #include "channel.h"
+#include "disasm.h"
 
 static int enter_pe(const struct pe_file *pe, struct pe_mapped_image *image, size_t page_size, int channel_fd, struct tiny_err *err)
 {
@@ -216,6 +217,9 @@ int run_pe(const struct pe_file *pe, struct iat *iat, struct tiny_err *err)
 
         record_missing_call(iat, &event);
         event_print(&event);
+
+        if (event.kind == EVENT_RUNTIME_EXCEPTION)
+            disasm_print_exception_context(pe, &event.data.exception);
 
         break;
     }

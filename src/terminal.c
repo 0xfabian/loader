@@ -53,6 +53,11 @@ const char *terminal_label_color(bool enabled)
     return enabled ? "\033[1;31m" : "";
 }
 
+const char *terminal_fault_color(bool enabled)
+{
+    return enabled ? "\033[31m" : "";
+}
+
 const char *terminal_register_name_color(bool enabled)
 {
     return enabled ? "\033[32m" : "";

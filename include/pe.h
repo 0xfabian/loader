@@ -8,6 +8,8 @@
 #include "tiny_err.h"
 
 #define PE_DIRECTORY_IAT 12u
+#define PE_DIRECTORY_EXCEPTION 3u
+#define PE_DIRECTORY_TLS 9u
 
 struct pe_file;
 

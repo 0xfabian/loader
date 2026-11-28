@@ -802,7 +802,7 @@ int iat_print_stats(const struct iat *iat, bool color, struct tiny_err *err)
     }
 
     putchar('\n');
-    puts("Functions called:");
+    puts("External functions called:");
 
     size_t global_call_width = max_call_count_width(iat, NULL, true);
 
