@@ -130,7 +130,11 @@ static void print_exception(const struct runtime_exception *exception)
         terminal_print_import(stderr, slot->api_name, slot->dll_name, color);
         fputc('\n', stderr);
     } else {
-        log_err("program stopped: %s", fault_cause(exception->signal_number, exception->signal_code));
+        fprintf(stderr, "%s[STOP]%s program stopped: %s",
+            terminal_label_color(color),
+            terminal_color_reset(color),
+            fault_cause(exception->signal_number, exception->signal_code)
+        );
     }
 
     if (!exception->has_registers) {
