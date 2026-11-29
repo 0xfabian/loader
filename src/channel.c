@@ -28,6 +28,7 @@ struct channel_tracee {
     pid_t tid;
     bool awaiting_initial_stop;
     bool exited;
+    bool faulted;
 };
 
 static void close_fd(int *fd)
@@ -66,6 +67,9 @@ int channel_create(struct comm_channel *channel, struct tiny_err *err)
         .signal_fd = -1,
         .epoll_fd = -1,
     };
+
+    const char *isolate = getenv("LOADER_ISOLATE_THREAD_FAULTS");
+    channel->isolate_thread_faults = isolate != NULL && strcmp(isolate, "1") == 0;
 
     sigset_t watched_signals;
 
@@ -343,6 +347,21 @@ static size_t active_tracee_count(const struct comm_channel *channel)
     return active;
 }
 
+/* Counts tracees that have not exited or been deliberately parked. A thread
+ * blocked in a syscall still counts; this is not a scheduler-runnable count. */
+static size_t nonfaulted_tracee_count(const struct comm_channel *channel)
+{
+    size_t count = 0;
+
+    for (size_t index = 0; index < channel->tracee_count; ++index) {
+        const struct channel_tracee *tracee = &channel->tracees[index];
+        if (!tracee->exited && !tracee->faulted)
+            ++count;
+    }
+
+    return count;
+}
+
 static bool is_fault_signal(int signal_number);
 
 static void log_additional_fault(pid_t tid, int status, size_t *reported)
@@ -486,8 +505,17 @@ static int drain_tracee_statuses(struct comm_channel *channel, pid_t child_pid, 
         int status;
         pid_t tid = waitpid(-1, &status, WNOHANG | WUNTRACED | __WALL);
 
-        if (tid == 0)
+        if (tid == 0) {
+            /* The final isolated fault has already been delivered to run_pe.
+             * Only reap after all pending wait statuses have been drained. */
+            if (channel->isolate_thread_faults && active_tracee_count(channel) != 0 &&
+                nonfaulted_tracee_count(channel) == 0) {
+                log_info("all remaining tracees are faulted; terminating guest process");
+                terminate_child(child_pid);
+                return finish_exit(child_pid, SIGKILL, event) == 0 ? 1 : -1;
+            }
             return 0;
+        }
 
         if (tid < 0) {
             if (errno == EINTR)
@@ -618,11 +646,22 @@ static int drain_tracee_statuses(struct comm_channel *channel, pid_t child_pid, 
         if (is_fault_signal(signal_number) && signal_info.si_code > 0) {
             int result = capture_exception(child_pid, tid, &signal_info, event, err);
 
-            if (result == 0)
-                report_com_fault(child_pid, event);
+            if (result != 0)
+                return -1; /* channel_recv performs fatal-error cleanup. */
+
+            report_com_fault(child_pid, event);
+
+            if (channel->isolate_thread_faults) {
+                tracee->faulted = true;
+                event->data.exception.thread_isolated = true;
+                event->data.exception.remaining_tracees = nonfaulted_tracee_count(channel);
+                /* Do not inject the fatal signal and do not PTRACE_CONT.
+                 * Other tracees continue while the parent prints this event. */
+                return 1;
+            }
 
             terminate_child(child_pid);
-            return result == 0 ? 1 : -1;
+            return 1;
         }
 
         if (ptrace(PTRACE_CONT, tid, NULL, (void *)(intptr_t)signal_number) < 0) {
@@ -643,9 +682,9 @@ int channel_recv(struct comm_channel *channel, pid_t child_pid, struct event *ev
         return -1;
 
     for (;;) {
-        if (wait_for_activity(channel, err) != 0)
-            break;
-
+        /* Check pending pipe and waitpid events before sleeping. A previous
+         * channel_recv may have consumed the shared SIGCHLD notification
+         * but returned after reporting just one of several pending stops. */
         if (channel->pipe_read_fd >= 0) {
             int received = read_child_event(channel, event, err);
 
@@ -666,6 +705,9 @@ int channel_recv(struct comm_channel *channel, pid_t child_pid, struct event *ev
             return 0;
 
         if (result < 0)
+            break;
+
+        if (wait_for_activity(channel, err) != 0)
             break;
     }
 

@@ -33,6 +33,8 @@ struct runtime_exception {
     size_t stack_bytes_count;
     struct user_regs_struct registers;
     const struct iat_slot *missing_slot;
+    bool thread_isolated; /* Nonterminal: tracee remains in its fault stop. */
+    size_t remaining_tracees; /* Live tracees not isolated, including host threads. */
 };
 
 struct event {
@@ -49,7 +51,7 @@ struct event {
 };
 
 /**
- * @brief Print a terminal run event.
+ * @brief Print a run event.
  *
  * @param event Setup error, runtime exception, or process exit.
  */

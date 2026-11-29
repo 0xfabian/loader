@@ -18,8 +18,11 @@
 /*
  * The IAT owns the import-slot inventory and all run-time binding state.
  * Coverage only needs heap-backed metadata. Execution moves slots into shared
- * memory, emits one counted trampoline per installed patch, and writes those
- * trampoline addresses into the mapped PE's actual IAT cells.
+ * memory, emits one counted trampoline per installed function patch, and writes
+ * those trampoline addresses into the mapped PE's actual IAT cells.
+ *
+ * Data imports are bound directly to their backing storage without generating
+ * a counted trampoline.
  */
 enum {
     IAT_STUB_SIZE = 32,
@@ -28,6 +31,21 @@ enum {
 static const char *slot_api_name(const struct iat_slot *slot)
 {
     return slot->api_name;
+}
+
+static bool slot_is_msvcp_data(const struct iat_slot *slot)
+{
+    if (strcasecmp(slot->dll_name, "MSVCP140.dll") != 0)
+        return false;
+
+    const char *name = slot_api_name(slot);
+
+    return strcmp(name, "??_7?$basic_ios@DU?$char_traits@D@std@@@std@@6B@") == 0 ||
+           strcmp(name, "??_7?$basic_ios@_WU?$char_traits@_W@std@@@std@@6B@") == 0 ||
+           strcmp(name, "??_7ios_base@std@@6B@") == 0 ||
+           strcmp(name, "?_Id_cnt@id@locale@std@@0HA") == 0 ||
+           strcmp(name, "?id@?$codecvt@DDU_Mbstatet@@@std@@2V0locale@2@A") == 0 ||
+           strcmp(name, "?id@?$ctype@_W@std@@2V0locale@2@A") == 0;
 }
 
 static const char *slot_status_name(const struct iat_slot *slot)
@@ -524,7 +542,14 @@ int iat_sync_to_image(struct iat *iat, struct pe_mapped_image *image, struct tin
         struct iat_slot *slot = &iat->slots[i];
         uintptr_t value;
 
-        if (slot->patch != NULL) {
+        if (slot->patch != NULL && slot_is_msvcp_data(slot)) {
+            /*
+             * Imported data must reference its actual backing storage.
+             * A trampoline would expose machine code instead of the data
+             * expected by the guest.
+             */
+            value = (uintptr_t)slot->patch->target;
+        } else if (slot->patch != NULL) {
             if (slot->assembly_stub == NULL) {
                 tiny_err_set(err, "matched IAT patch %s@%s has no generated stub", slot_api_name(slot), slot->dll_name);
                 return -1;
@@ -585,10 +610,16 @@ int iat_install_run_targets(struct iat *iat, struct pe_mapped_image *image, stru
     if (iat_sync_from_image(iat, image, err) != 0)
         return -1;
 
+    /*
+     * Only callable exports require counted trampolines.
+     * Data exports are installed directly by iat_sync_to_image().
+     */
     size_t patched_count = 0;
 
     for (size_t i = 0; i < iat->slot_count; ++i) {
-        if (iat->slots[i].patch != NULL)
+        const struct iat_slot *slot = &iat->slots[i];
+
+        if (slot->patch != NULL && !slot_is_msvcp_data(slot))
             ++patched_count;
     }
 
@@ -619,7 +650,8 @@ int iat_install_run_targets(struct iat *iat, struct pe_mapped_image *image, stru
 
     for (size_t i = 0; i < iat->slot_count; ++i) {
         struct iat_slot *slot = &iat->slots[i];
-        if (slot->patch != NULL) {
+
+        if (slot->patch != NULL && !slot_is_msvcp_data(slot)) {
             slot->assembly_stub = iat->stub_code + stub_index * IAT_STUB_SIZE;
             emit_counted_stub(slot->assembly_stub, (uintptr_t)&slot->num_calls, (uintptr_t)slot->patch->target);
             ++stub_index;

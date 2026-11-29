@@ -712,8 +712,16 @@ int run_pe(const struct pe_file *pe, struct iat *iat, const struct pe_run_option
         record_missing_call(iat, &event);
         event_print(&event);
 
-        if (event.kind == EVENT_RUNTIME_EXCEPTION)
+        if (event.kind == EVENT_RUNTIME_EXCEPTION) {
             disasm_print_exception_context(pe, &event.data.exception);
+
+            if (event.data.exception.thread_isolated) {
+                log_info("faulting thread %ld suspended; %zu non-faulted tracees remain",
+                         (long)event.data.exception.tid,
+                         event.data.exception.remaining_tracees);
+                continue;
+            }
+        }
 
         break;
     }

@@ -17,6 +17,7 @@ struct comm_channel {
     sigset_t original_mask;
     bool signal_mask_blocked;
     bool child_started;
+    bool isolate_thread_faults;
     struct channel_tracee *tracees;
     size_t tracee_count;
     size_t tracee_capacity;
@@ -49,14 +50,14 @@ void channel_child_setup(struct comm_channel *channel);
 void channel_parent_setup(struct comm_channel *channel);
 
 /**
- * @brief Wait for one setup-error, runtime-exception, or process-exit event.
+ * @brief Receive one entry-start, setup-error, runtime-exception, or process-exit event.
  *
  * @param channel Initialized parent channel.
  * @param child_pid Child process to supervise and reap.
- * @param event Receives the terminal event.
+ * @param event Receives the next event; an isolated fault is nonterminal.
  * @param err Receives channel or ptrace failure details.
  *
- * @return Zero when a terminal event is received; nonzero on failure.
+ * @return Zero when an event is received; nonzero on failure.
  */
 int channel_recv(struct comm_channel *channel, pid_t child_pid, struct event *event, struct tiny_err *err);
 
