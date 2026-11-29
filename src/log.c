@@ -12,7 +12,7 @@ static void log_vwrite(const char *label, const char *color,
 {
     int saved_errno = errno;
     char buffer[4096];
-    bool use_color = terminal_color_enabled(stderr);
+    bool use_color = terminal_color_enabled(stdout);
 
     int prefix = use_color
         ? snprintf(buffer, sizeof(buffer), "%s[%s]\033[0m ", color, label)
@@ -38,7 +38,7 @@ static void log_vwrite(const char *label, const char *color,
     ssize_t result;
 
     do {
-        result = write(STDERR_FILENO, buffer, total);
+        result = write(STDOUT_FILENO, buffer, total);
     } while (result < 0 && errno == EINTR);
 
 out:

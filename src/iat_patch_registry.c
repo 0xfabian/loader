@@ -94,7 +94,7 @@ static int registry_add_export(struct iat_patch_registry *registry,
 
 static int load_module(struct iat_patch_registry *registry, const char *path, struct tiny_err *err)
 {
-    void *handle = dlopen(path, RTLD_NOW | RTLD_LOCAL);
+    void *handle = dlopen(path, RTLD_LAZY | RTLD_GLOBAL);
     bool retained = false;
 
     if (handle == NULL) {
