@@ -4,11 +4,14 @@
 struct pe_file;
 struct iat;
 struct tiny_err;
+struct iat_patch_registry;
 
 /** Parameters used to initialize the PE process command line. */
 struct pe_run_options {
     const char *argv0;
     const char *arguments;
+    /* Optional module registry, retained for the duration of run_pe(). */
+    const struct iat_patch_registry *patches;
 };
 
 /**

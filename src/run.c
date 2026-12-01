@@ -17,6 +17,7 @@
 #include "image.h"
 #include "misc.h"
 #include "iat.h"
+#include "iat_patch_registry.h"
 #include "log.h"
 #include "pe.h"
 #include "run.h"
@@ -357,6 +358,7 @@ static int guest_teb_initialize(struct guest_teb *teb, struct guest_peb *peb, vo
 
 static int enter_pe(const struct pe_file *pe,
                     struct pe_mapped_image *image,
+                    const struct iat_patch_registry *patches,
                     size_t page_size,
                     int channel_fd,
                     int32_t *entry_status,
@@ -372,6 +374,10 @@ static int enter_pe(const struct pe_file *pe,
 
     if (pe_image_enable_execution(image, err) != 0)
         return -1;
+
+    if (iat_patch_registry_initialize_modules(patches,
+            pe_image_rva_ptr(image, 0, 1), pe_image_size(image), err) != 0)
+        goto fail;
 
     if (guest_tls_initialize(pe, image, &tls, err) != 0)
         goto fail;
@@ -465,6 +471,7 @@ fail:
 struct guest_entry_context {
     const struct pe_file *pe;
     struct pe_mapped_image *image;
+    const struct iat_patch_registry *patches;
     size_t page_size;
     int channel_fd;
     int32_t *entry_status;
@@ -480,6 +487,7 @@ static void guest_entry_start(void *userdata)
     context->result = enter_pe(
         context->pe,
         context->image,
+        context->patches,
         context->page_size,
         context->channel_fd,
         context->entry_status,
@@ -521,6 +529,7 @@ static void set_export_image(const struct pe_file *pe, struct pe_mapped_image *i
 
 static int enter_pe_hosted(const struct pe_file *pe,
                            struct pe_mapped_image *image,
+                           const struct iat_patch_registry *patches,
                            size_t page_size,
                            int channel_fd,
                            int32_t *entry_status,
@@ -529,6 +538,7 @@ static int enter_pe_hosted(const struct pe_file *pe,
     struct guest_entry_context context = {
         .pe = pe,
         .image = image,
+        .patches = patches,
         .page_size = page_size,
         .channel_fd = channel_fd,
         .entry_status = entry_status,
@@ -572,7 +582,7 @@ static _Noreturn void start_child(struct comm_channel *channel, const struct pe_
         tiny_err_set(&err, "PTRACE_TRACEME: %s", strerror(errno));
     else if (raise(SIGSTOP) != 0)
         tiny_err_set(&err, "initial stop: %s", strerror(errno));
-    else if (enter_pe_hosted(pe, image, page_size, channel->pipe_write_fd, &entry_status, &err) == 0)
+    else if (enter_pe_hosted(pe, image, options->patches, page_size, channel->pipe_write_fd, &entry_status, &err) == 0)
         _exit((unsigned char)entry_status);
 
     _exit(channel_send_error(channel->pipe_write_fd, tiny_err_get(&err)) == 0 ? EXIT_FAILURE : 125);
@@ -668,6 +678,7 @@ int run_pe(const struct pe_file *pe, struct iat *iat, const struct pe_run_option
         result = enter_pe_hosted(
             pe,
             image,
+            options->patches,
             page_size,
             -1,
             &entry_status,

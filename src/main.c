@@ -65,6 +65,7 @@ int main(int argc, char **argv)
         struct pe_run_options run_options = {
             .argv0 = options.input_path,
             .arguments = options.program_arguments == NULL ? "" : options.program_arguments,
+            .patches = &patches,
         };
 
         result = run_pe(pe, &iat, &run_options, &err);

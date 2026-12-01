@@ -2,12 +2,22 @@
 #define __LOADER_IAT_PATCH_H__
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #include "pe_abi.h"
 
 #define IAT_PATCH_MODULE_ABI_VERSION 1u
 #define IAT_PATCH_MODULE_SYMBOL "iat_patch_module_v1"
+#define IAT_PATCH_MODULE_INIT_SYMBOL "iat_patch_module_init_v1"
+
+/* Optional host-ABI entry point, called once per execution after mapping and
+ * IAT installation, before guest TLS callbacks or the PE entry point.
+ * Return 0 for success (or not applicable), nonzero for failure. */
+typedef int (*iat_patch_module_init_fn)(void *image_base, size_t image_size);
+
+#define IAT_PATCH_MODULE_INIT \
+    __attribute__((visibility("default"))) int iat_patch_module_init_v1(void *image_base, size_t image_size)
 
 /** Implementation completeness declared by one exported IAT replacement. */
 enum iat_patch_level {
