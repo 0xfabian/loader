@@ -1,6 +1,6 @@
 CC ?= cc
 CPPFLAGS += -Iinclude -D_FILE_OFFSET_BITS=64
-CFLAGS ?= -O2 -g
+CFLAGS ?= -O3 -g -march=native -mtune=native
 CFLAGS += -std=c11 -Wall -Wextra -Wpedantic -Wformat=2 -Wshadow -Wstrict-prototypes -pthread
 LDFLAGS ?=
 LDFLAGS += -Wl,--export-dynamic-symbol=log_err -Wl,--export-dynamic-symbol=log_warn -Wl,--export-dynamic-symbol=log_info -Wl,--export-dynamic-symbol=log_dbg -Wl,--export-dynamic-symbol=terminal_color_enabled -Wl,--export-dynamic-symbol=terminal_api_color -Wl,--export-dynamic-symbol=terminal_dll_color -Wl,--export-dynamic-symbol=terminal_color_reset -Wl,--export-dynamic-symbol=terminal_thread_id_color -Wl,--export-dynamic-symbol=terminal_address_color -Wl,--export-dynamic-symbol=terminal_parameter_color
