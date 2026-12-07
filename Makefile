@@ -13,17 +13,7 @@ CFLAGS += -std=c11 -Wall -Wextra -Wpedantic -Wformat=2 \
 LDLIBS += -ldl -pthread
 
 EXPORTS := \
-	log_err \
-	log_warn \
-	log_info \
-	log_dbg \
-	terminal_color_enabled \
-	terminal_api_color \
-	terminal_dll_color \
-	terminal_color_reset \
-	terminal_thread_id_color \
-	terminal_address_color \
-	terminal_parameter_color \
+	log_write \
 	host_guest_export \
 	host_guest_rva \
 	host_main_thread_invoke \
@@ -53,7 +43,7 @@ $(BUILD_DIR)/%.o: $(SOURCE_DIR)/%.c
 
 debug:
 	@$(MAKE) --no-print-directory clean
-	@$(MAKE) --no-print-directory CFLAGS="$(filter-out -O% -g%,$(CFLAGS)) -O0 -g3 -DLOGGING_ENABLED" all
+	@$(MAKE) --no-print-directory CFLAGS="$(filter-out -O% -g%,$(CFLAGS)) -O0 -g3 -DLOG_VERBOSE" all
 
 format:
 	@printf "  FORMAT   %s\n" "$(TARGET)"

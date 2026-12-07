@@ -126,14 +126,15 @@ static void print_exception(const struct runtime_exception *exception)
     log_info("guest thread stopped: tid=%s%ld%s", terminal_thread_id_color(color), (long)exception->tid, terminal_color_reset(color));
 
     if (slot != NULL) {
-        fprintf(stderr, "%s[STOP]%s program gracefully stopped due to unimplemented IAT entry ", terminal_label_color(color), terminal_color_reset(color));
-        terminal_print_import(stderr, slot->api_name, slot->dll_name, color);
-        fputc('\n', stderr);
+        log_stop("unimplemented IAT entry %s%s%s@%s%s%s",
+                 terminal_api_color(color),
+                 slot->api_name,
+                 terminal_color_reset(color),
+                 terminal_dll_color(color),
+                 slot->dll_name,
+                 terminal_color_reset(color));
     } else {
-        fprintf(stderr, "%s[STOP]%s program stopped: %s",
-                terminal_label_color(color),
-                terminal_color_reset(color),
-                fault_cause(exception->signal_number, exception->signal_code));
+        log_stop("program stopped: %s", fault_cause(exception->signal_number, exception->signal_code));
     }
 
     if (!exception->has_registers) {
@@ -144,7 +145,7 @@ static void print_exception(const struct runtime_exception *exception)
     const struct user_regs_struct *registers = &exception->registers;
 
     if (exception->has_fault_address)
-        fprintf(stderr, "  Fault address: 0x%016" PRIxPTR "\n", exception->fault_address);
+        fprintf(stderr, "\n  Fault address: 0x%016" PRIxPTR "\n", exception->fault_address);
 
     print_stack_dump(exception, color);
 
@@ -157,13 +158,13 @@ static void print_exception(const struct runtime_exception *exception)
     print_register_pair("R10", registers->r10, "R11", registers->r11, color);
     print_register_pair("R12", registers->r12, "R13", registers->r13, color);
     print_register_pair("R14", registers->r14, "R15", registers->r15, color);
-
     fputc('\n', stderr);
     print_register_pair("RIP", registers->rip, "RFLAGS", registers->eflags, color);
     print_selector_pair("CS", registers->cs, "SS", registers->ss, color);
     print_selector_pair("DS", registers->ds, "ES", registers->es, color);
     print_selector_pair("FS", registers->fs, "GS", registers->gs, color);
     print_register_pair("FS_BASE", registers->fs_base, "GS_BASE", registers->gs_base, color);
+    fputc('\n', stderr);
 }
 
 void event_print(const struct event *event)
