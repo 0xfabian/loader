@@ -1,7 +1,6 @@
 #ifndef __LOADER_IAT_PATCH_H__
 #define __LOADER_IAT_PATCH_H__
 
-#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 

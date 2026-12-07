@@ -1,41 +1,70 @@
 CC ?= cc
-CPPFLAGS += -Iinclude -D_FILE_OFFSET_BITS=64
-CFLAGS ?= -O3 -g -march=native -mtune=native
-CFLAGS += -std=c11 -Wall -Wextra -Wpedantic -Wformat=2 -Wshadow -Wstrict-prototypes -pthread
-LDFLAGS ?=
-LDFLAGS += -Wl,--export-dynamic-symbol=log_err -Wl,--export-dynamic-symbol=log_warn -Wl,--export-dynamic-symbol=log_info -Wl,--export-dynamic-symbol=log_dbg -Wl,--export-dynamic-symbol=terminal_color_enabled -Wl,--export-dynamic-symbol=terminal_api_color -Wl,--export-dynamic-symbol=terminal_dll_color -Wl,--export-dynamic-symbol=terminal_color_reset -Wl,--export-dynamic-symbol=terminal_thread_id_color -Wl,--export-dynamic-symbol=terminal_address_color -Wl,--export-dynamic-symbol=terminal_parameter_color
-LDFLAGS += -Wl,--export-dynamic-symbol=host_guest_export -Wl,--export-dynamic-symbol=host_guest_rva
-LDFLAGS += -Wl,--export-dynamic-symbol=host_main_thread_invoke
-LDFLAGS += -Wl,--export-dynamic-symbol=host_main_thread_is_current
-LDFLAGS += -Wl,--export-dynamic-symbol=host_main_thread_register
 
-TARGET := loader
-SOURCES := src/main.c src/cli_options.c src/run.c src/iat.c src/iat_patch_registry.c src/image.c src/pe.c src/tiny_err.c src/misc.c src/log.c src/terminal.c src/channel.c src/event.c src/disasm.c src/host.c
-BUILD_DIR := build
-OBJECTS := $(patsubst %.c,$(BUILD_DIR)/%.o,$(SOURCES))
-PROGRAM := $(TARGET)
+TARGET      := loader
+SOURCE_DIR  := src
+INCLUDE_DIR := include
+BUILD_DIR   := build
+
+CFLAGS ?= -O3 -g -march=native -mtune=native
+CFLAGS += -I$(INCLUDE_DIR) -D_FILE_OFFSET_BITS=64
+CFLAGS += -std=c11 -Wall -Wextra -Wpedantic -Wformat=2 \
+          -Wshadow -Wstrict-prototypes -pthread
+
+LDLIBS += -ldl -pthread
+
+EXPORTS := \
+	log_err \
+	log_warn \
+	log_info \
+	log_dbg \
+	terminal_color_enabled \
+	terminal_api_color \
+	terminal_dll_color \
+	terminal_color_reset \
+	terminal_thread_id_color \
+	terminal_address_color \
+	terminal_parameter_color \
+	host_guest_export \
+	host_guest_rva \
+	host_main_thread_invoke \
+	host_main_thread_is_current \
+	host_main_thread_register
+
+LDFLAGS += $(foreach symbol,$(EXPORTS),-Wl,--export-dynamic-symbol=$(symbol))
+
+SOURCES := $(sort $(shell find $(SOURCE_DIR) -type f -name '*.c'))
+HEADERS := $(sort $(shell find $(SOURCE_DIR) $(INCLUDE_DIR) -type f -name '*.h'))
+OBJECTS := $(patsubst $(SOURCE_DIR)/%.c,$(BUILD_DIR)/%.o,$(SOURCES))
+DEPS    := $(OBJECTS:.o=.d)
 
 .PHONY: all clean debug format format-check
 
-all: $(PROGRAM)
+all: $(TARGET)
 
-$(PROGRAM): $(OBJECTS)
-	$(CC) $(LDFLAGS) -o $@ $(OBJECTS) -ldl -pthread
+$(TARGET): $(OBJECTS)
+	@printf "  LD       %s\n" "$@"
+	@$(CC) $(LDFLAGS) -o $@ $^ $(LDLIBS)
+	@printf "  SUCCESS  %s\n" "$@"
 
-$(BUILD_DIR)/%.o: %.c include/*.h
-	@mkdir -p $(dir $@)
-	$(CC) $(CPPFLAGS) $(CFLAGS) -c -o $@ $<
+$(BUILD_DIR)/%.o: $(SOURCE_DIR)/%.c
+	@mkdir -p $(@D)
+	@printf "  CC       %s\n" "$<"
+	@$(CC) $(CFLAGS) -MMD -MP -c $< -o $@
 
 debug:
-	$(MAKE) clean
-	$(MAKE) CFLAGS='$(CFLAGS) -O0 -g3' all
+	@$(MAKE) --no-print-directory clean
+	@$(MAKE) --no-print-directory CFLAGS="$(filter-out -O% -g%,$(CFLAGS)) -O0 -g3 -DLOGGING_ENABLED" all
 
 format:
-	clang-format -i include/*.h src/*.c
+	@printf "  FORMAT   %s\n" "$(TARGET)"
+	@clang-format -i $(SOURCES) $(HEADERS)
 
 format-check:
-	clang-format --dry-run --Werror include/*.h src/*.c
+	@printf "  CHECK    %s\n" "$(TARGET)"
+	@clang-format --dry-run --Werror $(SOURCES) $(HEADERS)
 
 clean:
-	rm -rf $(BUILD_DIR)
-	rm -f $(PROGRAM)
+	@printf "  CLEAN    %s\n" "$(TARGET)"
+	@rm -rf $(BUILD_DIR) $(TARGET)
+
+-include $(DEPS)

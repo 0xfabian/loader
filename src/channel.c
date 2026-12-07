@@ -537,9 +537,9 @@ static int drain_tracee_statuses(struct comm_channel *channel, pid_t child_pid, 
 
         if (tracee == NULL) {
             /*
-            * The initial stop of an automatically attached thread may
-            * be observed before its parent's PTRACE_EVENT_CLONE.
-            */
+             * The initial stop of an automatically attached thread may
+             * be observed before its parent's PTRACE_EVENT_CLONE.
+             */
             bool awaiting_initial_stop = tid != child_pid;
 
             if (add_tracee(channel, tid, awaiting_initial_stop, err) != 0)
@@ -604,9 +604,9 @@ static int drain_tracee_statuses(struct comm_channel *channel, pid_t child_pid, 
             }
 
             /*
-            * The new thread may already be registered and its initial
-            * stop may already have been consumed.
-            */
+             * The new thread may already be registered and its initial
+             * stop may already have been consumed.
+             */
             if (find_tracee(channel, (pid_t)new_tid) == NULL) {
                 if (add_tracee(channel, (pid_t)new_tid, true, err) != 0)
                     return -1;

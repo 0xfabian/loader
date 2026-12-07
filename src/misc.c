@@ -9,9 +9,8 @@ uint64_t align_up_u64(uint64_t value, uint64_t alignment)
 
     uint64_t remainder = value % alignment;
 
-    if (remainder == 0) {
+    if (remainder == 0)
         return value;
-    }
 
     uint64_t increment = alignment - remainder;
 

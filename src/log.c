@@ -1,3 +1,5 @@
+#ifdef LOGGING_ENABLED
+
 #include <stdarg.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -5,7 +7,6 @@
 #include <errno.h>
 
 #include "terminal.h"
-#include "log.h"
 
 static void log_vwrite(const char *label, const char *color,
                        const char *format, va_list args)
@@ -15,8 +16,8 @@ static void log_vwrite(const char *label, const char *color,
     bool use_color = terminal_color_enabled(stdout);
 
     int prefix = use_color
-        ? snprintf(buffer, sizeof(buffer), "%s[%s]\033[0m ", color, label)
-        : snprintf(buffer, sizeof(buffer), "[%s] ", label);
+                     ? snprintf(buffer, sizeof(buffer), "%s[%s]\033[0m ", color, label)
+                     : snprintf(buffer, sizeof(buffer), "[%s] ", label);
 
     if (prefix < 0 || (size_t)prefix >= sizeof(buffer) - 1)
         goto out;
@@ -47,44 +48,60 @@ out:
 
 void log_err(const char *format, ...)
 {
-#ifdef LOGGING_ENABLED
     va_list args;
 
     va_start(args, format);
     log_vwrite("ERROR", "\033[1;31m", format, args);
     va_end(args);
-#endif /* LOGGING_ENABLED */
 }
 
 void log_warn(const char *format, ...)
 {
-#ifdef LOGGING_ENABLED
     va_list args;
 
     va_start(args, format);
     log_vwrite("WARN", "\033[1;33m", format, args);
     va_end(args);
-#endif /* LOGGING_ENABLED */
 }
 
 void log_info(const char *format, ...)
 {
-#ifdef LOGGING_ENABLED
     va_list args;
 
     va_start(args, format);
     log_vwrite("INFO", "\033[1;36m", format, args);
     va_end(args);
-#endif /* LOGGING_ENABLED */
 }
 
 void log_dbg(const char *format, ...)
 {
-#ifdef LOGGING_ENABLED
     va_list args;
 
     va_start(args, format);
     log_vwrite("DEBUG", "\033[1;33m", format, args);
     va_end(args);
-#endif /* LOGGING_ENABLED */
 }
+
+#else
+
+void log_err(const char *format, ...)
+{
+    (void)format;
+}
+
+void log_warn(const char *format, ...)
+{
+    (void)format;
+}
+
+void log_info(const char *format, ...)
+{
+    (void)format;
+}
+
+void log_dbg(const char *format, ...)
+{
+    (void)format;
+}
+
+#endif /* LOGGING_ENABLED */

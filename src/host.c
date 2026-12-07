@@ -208,8 +208,8 @@ static void wait_for_pump(void)
     }
 
     (void)pthread_cond_timedwait(&host_cond,
-                                &host_mutex,
-                                &deadline);
+                                 &host_mutex,
+                                 &deadline);
 }
 
 int host_run(host_callback_fn entry, void *userdata)

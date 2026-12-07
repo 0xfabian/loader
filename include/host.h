@@ -30,11 +30,7 @@ typedef void (*host_callback_fn)(void *userdata);
  * For asynchronous requests, userdata must remain valid
  * until execution or shutdown.
  */
-bool host_main_thread_invoke(
-    host_callback_fn callback,
-    void *userdata,
-    bool wait
-);
+bool host_main_thread_invoke(host_callback_fn callback, void *userdata, bool wait);
 
 /* Check whether the calling thread is the host main thread. */
 bool host_main_thread_is_current(void);
@@ -43,9 +39,6 @@ bool host_main_thread_is_current(void);
  * Register a periodic main-thread callback.
  * The callback must be nonblocking.
  */
-bool host_main_thread_register(
-    host_callback_fn callback,
-    void *userdata
-);
+bool host_main_thread_register(host_callback_fn callback, void *userdata);
 
 #endif /* __LOADER_HOST_H__ */

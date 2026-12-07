@@ -376,7 +376,7 @@ static int enter_pe(const struct pe_file *pe,
         return -1;
 
     if (iat_patch_registry_initialize_modules(patches,
-            pe_image_rva_ptr(image, 0, 1), pe_image_size(image), err) != 0)
+                                              pe_image_rva_ptr(image, 0, 1), pe_image_size(image), err) != 0)
         goto fail;
 
     if (guest_tls_initialize(pe, image, &tls, err) != 0)
@@ -667,10 +667,10 @@ int run_pe(const struct pe_file *pe, struct iat *iat, const struct pe_run_option
     if (iat_install_run_targets(iat, image, err) != 0)
         goto release_image;
 
-    if (getenv("PE_LOADER_GDB") != NULL) {
+    if (getenv("LOADER_GDB") != NULL) {
         int32_t entry_status = 0;
 
-        if (setenv("PE_LOADER_ARGV0", options->argv0, 1) != 0 || setenv("PE_LOADER_ARGS", options->arguments, 1) != 0) {
+        if (setenv("LOADER_ARGV0", options->argv0, 1) != 0 || setenv("LOADER_ARGS", options->arguments, 1) != 0) {
             tiny_err_set(err, "set guest environment: %s", strerror(errno));
             goto release_image;
         }
@@ -682,8 +682,7 @@ int run_pe(const struct pe_file *pe, struct iat *iat, const struct pe_run_option
             page_size,
             -1,
             &entry_status,
-            err
-        );
+            err);
 
         goto release_image;
     }
