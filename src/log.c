@@ -11,11 +11,11 @@ static const struct {
     const char *label;
     const char *color;
 } log_levels[] = {
-    [LOG_LEVEL_STOP]  = { "[STOP]", "\033[1;91m" },
-    [LOG_LEVEL_ERROR] = { "[FAIL]", "\033[31m"   },
-    [LOG_LEVEL_WARN]  = { "[WARN]", "\033[33m"   },
-    [LOG_LEVEL_INFO]  = { "[INFO]", "\033[34m"   },
-    [LOG_LEVEL_DEBUG] = { "[DBUG]", "\033[90m"   },
+    [LOG_LEVEL_STOP] = {"[STOP]", "\033[1;91m"},
+    [LOG_LEVEL_ERROR] = {"[FAIL]", "\033[31m"},
+    [LOG_LEVEL_WARN] = {"[WARN]", "\033[33m"},
+    [LOG_LEVEL_INFO] = {"[INFO]", "\033[34m"},
+    [LOG_LEVEL_DEBUG] = {"[DBUG]", "\033[90m"},
 };
 
 void log_write(enum log_level level, const char *module, const char *format, ...)

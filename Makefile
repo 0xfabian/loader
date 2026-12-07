@@ -5,10 +5,17 @@ SOURCE_DIR  := src
 INCLUDE_DIR := include
 BUILD_DIR   := build
 
+DEBUG ?= 0
+MODE  := $(BUILD_DIR)/.mode-$(DEBUG)
+
 CFLAGS ?= -O3 -g -march=native -mtune=native
 CFLAGS += -I$(INCLUDE_DIR) -D_FILE_OFFSET_BITS=64
 CFLAGS += -std=c11 -Wall -Wextra -Wpedantic -Wformat=2 \
           -Wshadow -Wstrict-prototypes -pthread
+
+ifeq ($(DEBUG),1)
+CFLAGS := $(filter-out -O% -g%,$(CFLAGS)) -O0 -g3 -DLOG_VERBOSE
+endif
 
 LDLIBS += -ldl -pthread
 
@@ -36,14 +43,18 @@ $(TARGET): $(OBJECTS)
 	@$(CC) $(LDFLAGS) -o $@ $^ $(LDLIBS)
 	@printf "  SUCCESS  %s\n" "$@"
 
-$(BUILD_DIR)/%.o: $(SOURCE_DIR)/%.c
+$(MODE):
+	@mkdir -p $(@D)
+	@rm -f $(BUILD_DIR)/.mode-*
+	@touch $@
+
+$(BUILD_DIR)/%.o: $(SOURCE_DIR)/%.c $(MODE)
 	@mkdir -p $(@D)
 	@printf "  CC       %s\n" "$<"
 	@$(CC) $(CFLAGS) -MMD -MP -c $< -o $@
 
 debug:
-	@$(MAKE) --no-print-directory clean
-	@$(MAKE) --no-print-directory CFLAGS="$(filter-out -O% -g%,$(CFLAGS)) -O0 -g3 -DLOG_VERBOSE" all
+	@$(MAKE) --no-print-directory DEBUG=1 all
 
 format:
 	@printf "  FORMAT   %s\n" "$(TARGET)"

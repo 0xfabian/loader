@@ -38,7 +38,7 @@ make format-check # Check formatting without modifying files
 | `--color=MODE` | Set terminal colors: `auto`, `always`, or `never`. |
 | `--help` | Display available options. |
 
-The default patch directory is `../patches/`, relative to the current
+The default patch directory is `../patches/lib`, relative to the current
 working directory.
 
 ### Examples

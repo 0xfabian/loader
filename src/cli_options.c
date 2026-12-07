@@ -12,7 +12,7 @@ int cli_options_parse(int argc, char **argv, struct cli_options *options, struct
 
     *options = (struct cli_options){
         .color_mode = CLI_COLOR_AUTO,
-        .patch_directory = "../patches",
+        .patch_directory = "../patches/lib",
     };
 
     for (int index = 1; index < argc; ++index) {
