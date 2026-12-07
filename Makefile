@@ -48,7 +48,7 @@ $(MODE):
 	@rm -f $(BUILD_DIR)/.mode-*
 	@touch $@
 
-$(BUILD_DIR)/%.o: $(SOURCE_DIR)/%.c $(MODE)
+$(BUILD_DIR)/%.o: $(SOURCE_DIR)/%.c $(MODE) Makefile
 	@mkdir -p $(@D)
 	@printf "  CC       %s\n" "$<"
 	@$(CC) $(CFLAGS) -MMD -MP -c $< -o $@
@@ -57,12 +57,16 @@ debug:
 	@$(MAKE) --no-print-directory DEBUG=1 all
 
 format:
-	@printf "  FORMAT   %s\n" "$(TARGET)"
-	@clang-format -i $(SOURCES) $(HEADERS)
+	@set -e; for file in $(SOURCES) $(HEADERS); do \
+		printf "  FORMAT   %s\n" "$$file"; \
+		clang-format -i "$$file"; \
+	done
 
 format-check:
-	@printf "  CHECK    %s\n" "$(TARGET)"
-	@clang-format --dry-run --Werror $(SOURCES) $(HEADERS)
+	@set -e; for file in $(SOURCES) $(HEADERS); do \
+		printf "  CHECK    %s\n" "$$file"; \
+		clang-format --dry-run --Werror "$$file"; \
+	done
 
 clean:
 	@printf "  CLEAN    %s\n" "$(TARGET)"
