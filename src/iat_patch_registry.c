@@ -274,7 +274,7 @@ int iat_patch_registry_initialize_modules(const struct iat_patch_registry *regis
         if (symbol == NULL)
             continue;
 
-        iat_patch_module_init_fn init = __extension__ (iat_patch_module_init_fn)symbol;
+        iat_patch_module_init_fn init = __extension__(iat_patch_module_init_fn) symbol;
         Dl_info info;
         const char *name = dladdr(symbol, &info) != 0 && info.dli_fname != NULL ? info.dli_fname : "unknown module";
         int result = init(image_base, image_size);

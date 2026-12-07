@@ -491,8 +491,7 @@ static void guest_entry_start(void *userdata)
         context->page_size,
         context->channel_fd,
         context->entry_status,
-        context->err
-    );
+        context->err);
 
     context->completed = true;
 }
