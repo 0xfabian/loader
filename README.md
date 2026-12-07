@@ -132,8 +132,6 @@ original API signature.
 ### Example
 
 ```c
-#define _POSIX_C_SOURCE 200809L
-
 #include <stdint.h>
 #include <time.h>
 #include <iat_patch.h>
@@ -161,7 +159,12 @@ static void PE_MS_ABI GetSystemTimeAsFileTime(struct win_filetime *result)
 }
 
 static const struct iat_patch_export exports[] = {
-    IAT_PATCH_EXPORT("api-ms-win-core-sysinfo-l1-1-0.dll", "GetSystemTimeAsFileTime", GetSystemTimeAsFileTime, IAT_PATCH_FULL),
+    IAT_PATCH_EXPORT(
+      "api-ms-win-core-sysinfo-l1-1-0.dll",
+      "GetSystemTimeAsFileTime",
+      GetSystemTimeAsFileTime,
+      IAT_PATCH_FULL
+    ),
     IAT_PATCH_EXPORT_END,
 };
 
